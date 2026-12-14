@@ -1,0 +1,17 @@
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/TerraSDKTargets.cmake")
+
+# 静态库不会自动合并 spdlog 与 libusb 的目标文件，因此为 find_package 用户
+# 显式声明发布包内附带的链接依赖；动态库用户无需处理这些依赖。
+if(WIN32 AND EXISTS "${PACKAGE_PREFIX_DIR}/lib/terra_static.lib")
+    add_library(TerraSDK::terra_static STATIC IMPORTED)
+    set_target_properties(TerraSDK::terra_static PROPERTIES
+        IMPORTED_LOCATION "${PACKAGE_PREFIX_DIR}/lib/terra_static.lib"
+        INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/include"
+        INTERFACE_COMPILE_DEFINITIONS "TERRA_STATIC_DEFINE"
+        INTERFACE_LINK_LIBRARIES
+        "${PACKAGE_PREFIX_DIR}/lib/spdlog.lib;${PACKAGE_PREFIX_DIR}/lib/libusb-1.0.lib;ws2_32")
+endif()
+
+check_required_components(TerraSDK)

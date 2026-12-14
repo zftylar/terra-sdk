@@ -1,0 +1,6 @@
+Terra SDK
+Version: @PROJECT_VERSION@
+Platform: Windows x64
+Build type: Release
+Git revision: @TERRA_GIT_REVISION@
+Build time (UTC): @TERRA_BUILD_TIMESTAMP@

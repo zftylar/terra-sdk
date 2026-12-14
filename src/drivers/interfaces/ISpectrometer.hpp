@@ -1,0 +1,227 @@
+#pragma once
+#include "IDevice.hpp"
+#include <functional>
+#include <mutex>
+#include "WavelengthGroups.hpp"
+
+namespace terra::driver
+{
+/**
+ * 光谱仪驱动接口
+ */
+class ISpectrometer : public virtual IDevice
+{
+  public:
+    virtual ~ISpectrometer() = default;
+
+    // ---- 基本信息 ----
+    virtual terra_status_t getMinMaxIntegrationTime(double &minValue, double &maxValue) const = 0;
+    virtual terra_status_t getIntegrationRatio(double &ratio) const = 0;
+    virtual terra_status_t getMinReadDataTime(double &ms) const = 0;
+    virtual terra_status_t getMaxIntensity(double &intensity) const = 0;
+    virtual terra_status_t getPixelCount(int &pixelCount) const = 0; //像素数
+    virtual terra_status_t getSlit(std::string &slit) = 0;
+    virtual terra_status_t setSlit(const std::string &slit) = 0;
+    virtual terra_status_t isSupportMotherboardControl(bool &isSupport) = 0; //主板控制
+    virtual terra_status_t setSupportMotherboardControl(bool isSupport) = 0;
+
+    /**
+     * @brief 获取拉曼位移偏移量。
+     *
+     * @param gap [out] 设备保存的拉曼位移偏移量。
+     * @return TERRA_OK 表示成功；不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+     */
+    virtual terra_status_t getRamanShiftGap(int &gap)
+    {
+        (void)gap;
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+
+    /**
+     * @brief 设置拉曼位移偏移量。
+     *
+     * @param gap [in] 要写入设备的拉曼位移偏移量。
+     * @return TERRA_OK 表示成功；不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+     */
+    virtual terra_status_t setRamanShiftGap(int gap)
+    {
+        (void)gap;
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+
+    // ---- 采集参数 ----
+    virtual terra_status_t setIntegrationTime(double ms) = 0;
+    virtual terra_status_t getIntegrationTime(double &ms) = 0;
+    virtual terra_status_t setAverageTimes(int times) = 0;
+    //外触发
+    virtual terra_status_t setTriggerMode(int mode) = 0;
+    virtual terra_status_t setTriggerDelayEnable(bool enable) = 0;
+    virtual terra_status_t setTriggerDelayTime(double delayTime) = 0;
+    virtual terra_status_t getTriggerDelayTime(double &delayTime) = 0;
+    virtual terra_status_t setLampEnable(bool enable) = 0;
+    virtual terra_status_t setLampDelayTime(double delayTime) = 0;
+    virtual terra_status_t getLampDelayTime(double &delayTime) = 0;
+    virtual terra_status_t setLampInterval(double interval) = 0;
+    virtual terra_status_t getLampInterval(double &interval) = 0;
+    virtual terra_status_t setLampWidth(double width) = 0;
+    virtual terra_status_t getLampWidth(double &width) = 0;
+
+    // ---- 波长轴 ----
+    virtual terra_status_t getWavelengths(std::vector<double> &wavelengths) = 0;
+    virtual terra_status_t getWavenumbers(std::vector<double> &wavenumbers) = 0;
+
+    // ---- 采谱 ----
+    virtual terra_status_t getSpectrum(std::vector<double> &spectrum) = 0;
+    /**
+     * @brief 清理当前待读取的光谱帧。
+     *
+     * @return TERRA_OK 表示成功；设备不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+     */
+    virtual terra_status_t clearFrameBuffer() = 0;
+    /**
+     * @brief 获取当前可读取的光谱帧集合；单帧设备返回仅包含一帧的二维数组。
+     *
+     * @param spectra [out] 按帧组织的光谱二维数组。
+     * @param autoCheck [in] 为 true 时先等待光谱就绪。
+     * @return TERRA_OK 表示成功；设备不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+     */
+    virtual terra_status_t getSpectraFromFrameBuffer(std::vector<std::vector<double>> &spectra, bool autoCheck) = 0;
+    // 查询当前是否已有一帧光谱可读取；查询成功时通过ready返回就绪状态。
+    virtual terra_status_t isSpectrumReady(bool &ready)
+    {
+        ready = false;
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+    // 设置光谱仪主板电源状态。
+    virtual terra_status_t setMotherboardPower(bool enabled) = 0;
+    // 获取光谱仪主板电源状态。
+    virtual terra_status_t getMotherboardPowerState(bool &enabled) = 0;
+
+    // ---- 连续采谱 ----
+    using SpectrumCallback = std::function<void(const std::vector<double> &)>;
+    virtual terra_status_t startSpectrumStreaming(const SpectrumCallback &cb) = 0;
+    virtual terra_status_t stopSpectrumStreaming() = 0;
+
+    /**
+     * @brief 获取连续采集状态快照。
+     * @param status [out] 连续采集状态。
+     * @return 成功或设备不支持的状态码。
+     */
+    virtual terra_status_t getSpectrumStreamStatus(terra_spectrum_stream_status_t &status)
+    {
+        (void)status;
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+
+    // ---- 校准系数 ----
+    virtual terra_status_t getWavelengthCalibrationCoefficient(std::vector<double> &coeffs) = 0;
+    virtual terra_status_t setWavelengthCalibrationCoefficient(const std::vector<double> &coeffs) = 0;
+
+    /**
+     * @brief 读取指定组的四个波长校准系数，不改变当前组。
+     * @param groupId 组号 0、1、2。
+     * @param coeffs 输出系数。
+     */
+    virtual terra_status_t getWavelengthCalicoeffByGroup(int groupId, std::vector<double> &coeffs) = 0;
+
+    /**
+     * @brief 写入指定组的四个波长校准系数。
+     * @param groupId 组号 0、1、2。
+     * @param coeffs 输入系数。
+     */
+    virtual terra_status_t setWavelengthCalicoeffByGroup(int groupId, const std::vector<double> &coeffs) = 0;
+
+    /**
+     * @brief 指定用于计算波长轴的组，仅改变当前连接的运行状态。
+     * @param groupId 组号 0、1、2。
+     */
+    virtual terra_status_t setActiveWavelengthCalicoeff(int groupId) = 0;
+
+  protected:
+    // 当前连接使用的系数组，默认第一组。
+    int activeWavelengthGroup_ = 0;
+    // 保证切组、系数读写与轴缓存访问一致。
+    std::recursive_mutex wavelengthGroupMutex_;
+
+  public:
+
+    virtual terra_status_t getNonlinearCalibrationCoefficient(std::vector<double> &coeffs) = 0;
+    virtual terra_status_t setNonlinearCalibrationCoefficient(const std::vector<double> &coeffs) = 0;
+
+    virtual terra_status_t getRamanShiftCalibrationCoefficient(std::vector<double> &coeffs) = 0;
+    virtual terra_status_t setRamanShiftCalibrationCoefficient(const std::vector<double> &coeffs) = 0;
+
+    // 获取非线性校正多项式阶数。
+    virtual terra_status_t getNonlinearCalibrationOrder(int &order) = 0;
+    // 设置非线性校正多项式阶数。
+    virtual terra_status_t setNonlinearCalibrationOrder(int order) = 0;
+
+    // 获取激光功率校正系数。
+    virtual terra_status_t getLaserPowerCalibrationCoefficient(std::vector<int> &coeffs) = 0;
+    // 设置激光功率校正系数。
+    virtual terra_status_t setLaserPowerCalibrationCoefficient(const std::vector<int> &coeffs) = 0;
+
+    // 获取Y轴校正系数。
+    virtual terra_status_t getYAxisCalibrationCoefficient(std::vector<double> &coeffs) = 0;
+    // 设置Y轴校正系数。
+    virtual terra_status_t setYAxisCalibrationCoefficient(const std::vector<double> &coeffs) = 0;
+
+    // 获取光谱反转配置。
+    virtual terra_status_t getSpectrumInversion(bool &inverted) = 0;
+    // 设置光谱反转配置。
+    virtual terra_status_t setSpectrumInversion(bool inverted) = 0;
+
+    // 获取坏像素位置。
+    virtual terra_status_t getBadPixels(std::vector<int> &pixels) = 0;
+    // 设置坏像素位置。
+    virtual terra_status_t setBadPixels(const std::vector<int> &pixels) = 0;
+
+    // ---- CCD ----
+    virtual terra_status_t setCcdTecEnable(const bool &isOn) = 0;
+    virtual terra_status_t setCcdTecTemperature(const int &temperature) = 0;
+    virtual terra_status_t getCcdTecState(std::vector<uint8_t> &state) = 0;
+    // 获取 CCD TEC 当前温度，单位为摄氏度。
+    virtual terra_status_t getCcdTecTemperature(float &temperature) = 0;
+    virtual terra_status_t getCCDModel(std::string &model) const = 0;
+    virtual terra_status_t setCCDModel(const std::string &model) const = 0;
+    virtual terra_status_t setCCDFrequency(const std::string &frequency) const = 0;
+    virtual terra_status_t getCCDFrequency(std::string &frequency) const = 0;
+    virtual terra_status_t setCCDAdcBits(const int &adcBits) const = 0;
+    virtual terra_status_t getCCDAdcBits(int &adcBits) const = 0;
+
+    // ---- 原始 IO ----
+    virtual terra_status_t universalWrite(const std::vector<uint8_t> &data) = 0;
+    virtual terra_status_t universalRead(std::vector<uint8_t> &buf) = 0;
+
+  protected:
+    /**
+     * 根据 CCD TEC 状态响应的前三字节解析当前温度。
+     * 第一个字节为符号位，第二个字节为整数部分，第三个字节为小数部分。
+     */
+    static terra_status_t decodeCcdTecTemperature(const std::vector<uint8_t> &state, float &temperature)
+    {
+        if (state.size() < 3)
+        {
+            return TERRA_ERR_INVALID_RESPONSE;
+        }
+        if (state[0] != 0x00 && state[0] != 0x01)
+        {
+            return TERRA_ERR_INVALID_RESPONSE;
+        }
+
+        uint8_t fractionalDigits = state[2];
+        float divisor = 10.0F;
+        while (fractionalDigits >= 10)
+        {
+            divisor *= 10.0F;
+            fractionalDigits = static_cast<uint8_t>(fractionalDigits / 10);
+        }
+
+        const float magnitude =
+            static_cast<float>(state[1]) + static_cast<float>(state[2]) / divisor;
+        temperature = state[0] == 0x01 ? -magnitude : magnitude;
+        return TERRA_OK;
+    }
+};
+
+} // namespace terra::driver

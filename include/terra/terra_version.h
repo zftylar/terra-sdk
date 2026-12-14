@@ -1,0 +1,6 @@
+#pragma once
+
+#define TERRA_VERSION_MAJOR 1
+#define TERRA_VERSION_MINOR 1
+#define TERRA_VERSION_PATCH 0
+#define TERRA_VERSION_STR "1.1.0"

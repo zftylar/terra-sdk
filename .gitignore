@@ -1,0 +1,27 @@
+build/
+logs/
+dist/
+
+# 根目录下的构建产物、下载依赖和安装验证文件
+/build-*/
+/out/
+/_deps/
+/linux-sdk-install-verify/
+
+# IDE 和 CMake 本地缓存
+/.vs/
+/.idea/
+/.cmake/
+CMakeUserPresets.json
+
+# 示例构建生成的 SDK 副本
+/samples/sdk/
+
+# 本地评审过程文件和运行日志
+/outputs/
+*.log
+terra_log.txt
+
+# Python 字节码缓存
+__pycache__/
+*.py[cod]

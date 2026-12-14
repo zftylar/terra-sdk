@@ -1,0 +1,6 @@
+# Terra SDK USB 光谱仪与拉曼设备访问权限。
+# 新增 USB 型号时，应同步更新 SDK 的 VID/PID 扫描配置和本文件。
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="1004", MODE="0660", GROUP="plugdev"
+SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="8613", MODE="0660", GROUP="plugdev"
+SUBSYSTEM=="usb", ATTR{idVendor}=="4658", ATTR{idProduct}=="0010", MODE="0660", GROUP="plugdev"
+SUBSYSTEM=="usb", ATTR{idVendor}=="4658", ATTR{idProduct}=="0030", MODE="0660", GROUP="plugdev"
