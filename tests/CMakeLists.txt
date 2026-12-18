@@ -8,6 +8,12 @@ endif()
 
 # QCAT实机帧率测试，需指定设备；不加入自动CTest。
 add_executable(test_qcat_detect_rate QCAT/test_qcat_detect_rate.cpp)
+add_executable(test_qcat_spectrometer_interfaces QCAT/test_qcat_spectrometer_interfaces.cpp)
+target_include_directories(test_qcat_spectrometer_interfaces PRIVATE ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_qcat_spectrometer_interfaces PRIVATE terra)
+if(MSVC)
+    target_compile_options(test_qcat_spectrometer_interfaces PRIVATE /utf-8)
+endif()
 target_include_directories(test_qcat_detect_rate PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(test_qcat_detect_rate PRIVATE terra)
 if(WIN32)
@@ -16,6 +22,7 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:terra> "${CMAKE_CURRENT_BINARY_DIR}"
         DEPENDS terra)
     add_dependencies(test_qcat_detect_rate copy_terra_for_qcat_detect_rate)
+    add_dependencies(test_qcat_spectrometer_interfaces copy_terra_for_qcat_detect_rate)
 endif()
 
 add_executable(test_qcat_driver test_qcat_driver.cpp

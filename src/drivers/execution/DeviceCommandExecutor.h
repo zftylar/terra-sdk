@@ -2,6 +2,7 @@
 
 #include "../../../include/terra/terra_status.h"
 
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -175,6 +176,18 @@ class DeviceCommandExecutor
         return status;
     }
 
+    /**
+     * @brief
+     * 仅由设备线程设置下一次定时任务，避免在独立线程访问硬件。
+     * @param deadline 任务到期的单调时钟时间。
+     * @param task 单次任务，传空函数取消。
+     */
+    void schedule(const std::chrono::steady_clock::time_point &deadline, const std::function<terra_status_t()> &task)
+    {
+        deadline_ = deadline;
+        timedTask_ = task;
+    }
+
     /** 判断调用方是否为本设备工作线程。 */
     bool isWorkerThread() const
     {
@@ -219,7 +232,7 @@ class DeviceCommandExecutor
     }
 
   private:
-    enum CommandKind { Ordinary, Acquisition, Stop, Finalizer }; // 区分普通任务和有界控制任务。
+    enum CommandKind { Ordinary, Acquisition, Stop, Finalizer, Timer }; // 区分普通任务和有界控制任务。
     struct Command
     {
         std::function<terra_status_t()> execute;                    // 设备线程执行的硬件命令。
@@ -242,16 +255,31 @@ class DeviceCommandExecutor
             Command command;
             {
                 std::unique_lock<std::mutex> lock(mutex_);
-                condition_.wait(lock, [this]()
+                while (!stopping_ && commands_.empty())
                 {
-                    return stopping_ || !commands_.empty();
-                });
+                    if (!timedTask_)
+                    {
+                        condition_.wait(lock);
+                    }
+                    else if (condition_.wait_until(lock, deadline_) == std::cv_status::timeout)
+                    {
+                        break;
+                    }
+                }
                 if (stopping_ && commands_.empty())
                 {
                     break;
                 }
-                command = commands_.front();
-                commands_.pop_front();
+                if (!stopping_ && !stopPending_ && timedTask_ && std::chrono::steady_clock::now() >= deadline_)
+                {
+                    command = Command{timedTask_, nullptr, Timer};
+                    timedTask_ = nullptr;
+                }
+                else
+                {
+                    command = commands_.front();
+                    commands_.pop_front();
+                }
                 if (command.kind == Ordinary)
                 {
                     --ordinaryCount_;
@@ -283,6 +311,8 @@ class DeviceCommandExecutor
         }
     }
 
+    std::chrono::steady_clock::time_point deadline_; // 仅设备线程访问的定时任务到期时间。
+    std::function<terra_status_t()> timedTask_; // 设备线程在两次完整事务之间执行的单次任务。
     mutable std::mutex mutex_;                                     // 保护线程状态和命令队列。
     std::mutex shutdownMutex_;                                    // 串行化工作线程的关闭与 join。
     std::condition_variable condition_;                            // 通知工作线程有待执行命令。

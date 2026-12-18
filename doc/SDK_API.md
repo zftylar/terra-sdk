@@ -1,4 +1,4 @@
-# Terra SDK 1.1.0 C API 接口文档
+# Terra SDK 1.1.1 C API 接口文档
 
 本文档依据 `include/terra/terra.h`、`terra_types.h`、`terra_status.h` 和 `terra_version.h` 生成。
 
@@ -16,6 +16,7 @@
 - `terra_handle_t`：设备句柄；`TERRA_INVALID_HANDLE` 为无效句柄。
 - `terra_device_info_t`：设备型号、序列号、固件、像素数及积分时间范围等。
 - `terra_net_param_t` / `terra_serial_laser_param_t`：网口 / 串口连接参数。
+- `terra_net_discovery_info_t`：QCAM 和 QCAT 局域网发现结果。
 - `terra_acq_param_t`：采集配置；`terra_spectrum_frame_info_t`：帧积分时间和帧索引。
 - `terra_spectrum_stream_status_t`：运行状态 `running`、终止错误 `last_error` 和队列满丢帧数 `dropped_frames`。
 - `terra_laser_status_t`：激光器返回的 TEC、PID、电流和电源状态字段。
@@ -156,6 +157,109 @@ TERRA_API terra_status_t terra_connect_tcp_device(const terra_net_param_t *param
 - 参数 `param`：远端IPv4地址、端口和可选本机IPv4地址。
 - 参数 `handle`：输出句柄，失败时为TERRA_INVALID_HANDLE。
 - 返回：连接或设备初始化状态。
+
+#### `terra_reconnect_tcp_device`
+
+```c
+TERRA_API terra_status_t terra_reconnect_tcp_device(terra_handle_t handle);
+```
+
+
+使用原地址重连 QCAT TCP 设备并核对序列号，恢复采集参数并清空帧缓存。请先停止采集。
+- 参数 `handle`：已连接且尚未关闭的设备句柄。
+- 返回：成功返回 TERRA_OK，序列号不符返回 TERRA_ERR_INVALID_RESPONSE，失败后可重试或关闭句柄。
+
+#### `terra_net_heartbeat`
+
+```c
+TERRA_API terra_status_t terra_net_heartbeat(terra_handle_t handle);
+```
+
+
+立即发送一次全零心跳并校验回显。
+- 参数 `handle`：QCAT TCP 设备句柄。
+- 返回：成功返回 TERRA_OK，不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+
+#### `terra_net_set_heartbeat_enabled`
+
+```c
+TERRA_API terra_status_t terra_net_set_heartbeat_enabled(terra_handle_t handle, int enabled);
+```
+
+
+设置设备心跳使能并同步启动或停止 SDK 定时发送。
+- 参数 `handle`：QCAT TCP 设备句柄。
+- 参数 `enabled`：传 1 开启，0 关闭。
+- 返回：成功返回 TERRA_OK，不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+
+#### `terra_net_set_heartbeat_timeout`
+
+```c
+TERRA_API terra_status_t terra_net_set_heartbeat_timeout(terra_handle_t handle, int seconds);
+```
+
+
+设置设备端心跳超时时间。
+- 参数 `handle`：QCAT TCP 设备句柄。
+- 参数 `seconds`：超时秒数，范围 5 至 65535。
+- 返回：成功返回 TERRA_OK，不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+
+#### `terra_net_get_heartbeat_config`
+
+```c
+TERRA_API terra_status_t terra_net_get_heartbeat_config(terra_handle_t handle, int *enabled, int *seconds);
+```
+
+
+读取设备当前的心跳配置。
+- 参数 `handle`：QCAT TCP 设备句柄。
+- 参数 `enabled`：输出使能状态，1 开启，0 关闭。
+- 参数 `seconds`：输出设备超时秒数。
+- 返回：成功返回 TERRA_OK，不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+
+#### `terra_net_get_heartbeat_status`
+
+```c
+TERRA_API terra_status_t terra_net_get_heartbeat_status(terra_handle_t handle, terra_heartbeat_status_t *status);
+```
+
+
+查询 SDK 心跳状态，不发送网络请求。
+- 参数 `handle`：QCAT TCP 设备句柄。
+- 参数 `status`：输出定时发送状态及最近错误。
+- 返回：成功返回 TERRA_OK，不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+
+#### `terra_discover_net_devices`
+
+```c
+TERRA_API terra_status_t terra_discover_net_devices(const char *local_ip, int timeout_ms,
+                                                   terra_net_discovery_info_t *devices, int capacity, int *count);
+```
+
+通过 UDP 广播发现局域网内的 QCAM 和 QCAT 光谱仪。
+同步扫描，发现窗口结束或数组填满时返回。发现阶段不建立连接，结果不包含连接端口。
+- 参数 `local_ip`：本机 IPv4 地址，空字符串或 NULL 扫描所有可用 IPv4 网卡。
+- 参数 `timeout_ms`：发现窗口毫秒数，必须大于零。
+- 参数 `devices`：调用方分配的结果数组。
+- 参数 `capacity`：数组容量，必须大于零。超出容量的结果将被截断。
+- 参数 `count`：输出写入的条数，正常结束但未发现设备时为零。
+- 返回：成功返回 TERRA_OK，无匹配本机网卡时返回 TERRA_ERR_DEVICE_NOT_FOUND。
+
+#### `terra_discover_devices`
+
+```c
+TERRA_API terra_status_t terra_discover_devices(const terra_discovery_options_t *options,
+                                               terra_discovery_device_info_t *devices, int capacity, int *count);
+```
+
+同步发现USB设备、串口激光器和广播网口光谱仪，不注册设备句柄。
+各通信方式依次扫描，串口超时按端口累计，USB扫描沿用现有超时。
+
+- 参数 `options`：扫描选项，NULL使用默认配置。
+- 参数 `devices`：输出数组，capacity为零时允许NULL。
+- 参数 `capacity`：数组容量，必须非负。
+- 参数 `count`：输出完整发现数量，超过capacity时仅写入前capacity项，调用方应增大容量重新扫描。
+- 返回：任一通信方式完成时返回TERRA_OK；全部失败时返回扫描错误；未发现设备返回成功且count为零。
 
 #### `terra_connect_serial_laser`
 
@@ -1080,6 +1184,8 @@ TERRA_API terra_status_t terra_stop_spectrum_streaming(terra_handle_t handle);
 ```
 
 停止连续采谱。
+QCAT 正常停止时收完已请求的整组数据，丢弃待回调光谱，保持 TCP 连接和心跳设置。
+从回调外调用时会等待正在执行的回调结束。通信异常仍按接收超时和协议错误处理。
 QCAM、GODP、QMHS 和 TREH：从其他线程调用时，成功返回前会等待正在执行的回调结束，
 并丢弃尚未执行的回调；停止完成后，除非重新启动，否则不再调用回调。
 在回调内调用时，请求停止后立即返回，当前回调继续执行至返回。
@@ -1667,7 +1773,14 @@ TERRA_API terra_status_t terra_calib_set_acn_correction(terra_handle_t handle, c
 
 ## API 变更列表
 
-### 1.1.0（2026-12-11，相对 1.0.9）
+### 1.1.1（2026-12-18，相对 1.1.0）
+
+- 新增：`terra_discover_devices`。
+- 公共类型或状态定义变更：`terra_types.h`；请人工核对兼容性。
+- 版本标识：`1.1.0` → `1.1.1`。
+- 行为变化及兼容性：支持QCAT 1402和1201，设备发现
+
+### 1.1.0（2026-12-14，相对 1.0.9）
 
 - 新增：`terra_connect_tcp_device`。
 - 版本标识：`1.0.9` → `1.1.0`。

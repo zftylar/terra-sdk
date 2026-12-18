@@ -244,6 +244,88 @@ extern "C"
         return terra::facade::SdkContext::connectTcpDevice(param, handle);
     }
 
+    // 在设备命令队列中重建 TCP 会话。
+    TERRA_API terra_status_t terra_reconnect_tcp_device(terra_handle_t handle)
+    {
+        if (inSpectrumCallback)
+        {
+            return TERRA_ERR_BUSY;
+        }
+        auto driver = getSpectrometer(handle);
+        return driver ? executeDeviceOperation(handle, [&]() { return driver->reconnectTcp(); }) : TERRA_ERR_INVALID_HANDLE;
+    }
+
+    // 立即发送一次全零心跳并校验回显。
+    TERRA_API terra_status_t terra_net_heartbeat(terra_handle_t handle)
+    {
+        auto driver = getSpectrometer(handle);
+        if (!driver)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        return executeDeviceOperation(handle, [&]() { return driver->heartbeat(); });
+    }
+
+    // 设置设备心跳使能并同步启动或停止 SDK 定时发送。
+    TERRA_API terra_status_t terra_net_set_heartbeat_enabled(terra_handle_t handle, int enabled)
+    {
+        if (enabled != 0 && enabled != 1)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        auto driver = getSpectrometer(handle);
+        if (!driver)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        return executeDeviceOperation(handle, [&]() { return driver->setHeartbeatEnabled(enabled); });
+    }
+
+    // 设置设备端心跳超时时间。
+    TERRA_API terra_status_t terra_net_set_heartbeat_timeout(terra_handle_t handle, int seconds)
+    {
+        if (seconds < 5 || seconds > 65535)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        auto driver = getSpectrometer(handle);
+        if (!driver)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        return executeDeviceOperation(handle, [&]() { return driver->setHeartbeatTimeout(seconds); });
+    }
+
+    // 读取设备当前的心跳配置。
+    TERRA_API terra_status_t terra_net_get_heartbeat_config(terra_handle_t handle, int *enabled, int *seconds)
+    {
+        if (!enabled || !seconds)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        auto driver = getSpectrometer(handle);
+        if (!driver)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        return executeDeviceOperation(handle, [&]() { return driver->getHeartbeatConfig(enabled, seconds); });
+    }
+
+    // 查询 SDK 心跳状态，不发送网络请求。
+    TERRA_API terra_status_t terra_net_get_heartbeat_status(terra_handle_t handle, terra_heartbeat_status_t *status)
+    {
+        if (!status)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        auto driver = getSpectrometer(handle);
+        if (!driver)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        return executeDeviceEntry(handle, [&]() { return driver->getHeartbeatStatus(status); });
+    }
+
     TERRA_API terra_status_t terra_connect_serial_laser(const terra_serial_laser_param_t *param, terra_handle_t *handle)
     {
         return terra::facade::SdkContext::connectSerialLaser(param, handle);
@@ -1201,8 +1283,21 @@ extern "C"
 
     TERRA_API terra_status_t terra_spectrometer_set_spectrum_inversion(terra_handle_t handle, int inverted)
     {
-        auto driver = getSpectrometer(handle);
-        return driver ? executeDeviceOperation(handle, [&]() { return driver->setSpectrumInversion(inverted != 0); }) : TERRA_ERR_INVALID_HANDLE;
+        const auto dev = terra::facade::HandleRegistry::instance().get(handle);
+        auto *driver = dev ? dynamic_cast<terra::driver::ISpectrometer *>(dev->driver()) : nullptr;
+        if (!driver)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        return dev->executeOperation([&](terra::driver::IDevice &)
+        {
+            const terra_status_t status = driver->setSpectrumInversion(inverted != 0);
+            if (status == TERRA_OK)
+            {
+                dev->updateBadPixelInversion(inverted != 0);
+            }
+            return status;
+        });
     }
 
     TERRA_API terra_status_t terra_spectrometer_get_spectrum_inversion(terra_handle_t handle, int *inverted)
@@ -1211,13 +1306,22 @@ extern "C"
         {
             return TERRA_ERR_INVALID_PARAM;
         }
-        auto driver = getSpectrometer(handle);
+        const auto dev = terra::facade::HandleRegistry::instance().get(handle);
+        auto *driver = dev ? dynamic_cast<terra::driver::ISpectrometer *>(dev->driver()) : nullptr;
         if (!driver)
         {
             return TERRA_ERR_INVALID_HANDLE;
         }
         bool value = false;
-        const auto status = executeDeviceOperation(handle, [&]() { return driver->getSpectrumInversion(value); });
+        const auto status = dev->executeOperation([&](terra::driver::IDevice &)
+        {
+            const terra_status_t result = driver->getSpectrumInversion(value);
+            if (result == TERRA_OK)
+            {
+                dev->updateBadPixelInversion(value);
+            }
+            return result;
+        });
         if (status == TERRA_OK)
         {
             *inverted = value ? 1 : 0;
@@ -1343,12 +1447,14 @@ extern "C"
         }
 
         std::vector<double> spectrum;
+        dev->prepareBadPixelCorrection();
         auto st = executeDeviceEntry(handle, [&]() { return driver->getSpectrum(spectrum); });
         if (st != TERRA_OK)
         {
             return st;
         }
 
+        dev->correctBadPixels(spectrum);
         int copyLen = std::min(static_cast<int>(spectrum.size()), *length);
         std::memcpy(buf, spectrum.data(), copyLen * sizeof(double));
         *length = copyLen;
@@ -1374,6 +1480,7 @@ extern "C"
         }
 
         std::vector<double> spectrum;
+        dev->prepareBadPixelCorrection();
         // 在同一个设备事务中检查连续采集状态、清缓存并采谱。
         const terra_status_t st = dev->executeOperation([&](terra::driver::IDevice &device)
         {
@@ -1400,6 +1507,7 @@ extern "C"
             return st;
         }
 
+        dev->correctBadPixels(spectrum);
         int copyLen = std::min(static_cast<int>(spectrum.size()), *length);
         std::memcpy(buf, spectrum.data(), copyLen * sizeof(double));
         *length = copyLen;
@@ -1425,6 +1533,7 @@ extern "C"
         }
 
         std::vector<std::vector<double>> spectra;
+        dev->prepareBadPixelCorrection();
         auto st = executeDeviceEntry(handle, [&]() { return driver->getSpectraFromFrameBuffer(spectra, auto_check != 0); });
         if (st != TERRA_OK)
         {
@@ -1443,6 +1552,7 @@ extern "C"
 
         for (int i = 0; i < copyFrames; ++i)
         {
+            dev->correctBadPixels(spectra[i]);
             std::memcpy(buf + i * (*pixels), spectra[i].data(), spectra[i].size() * sizeof(double));
         }
         *frame_count = copyFrames;
@@ -1470,6 +1580,7 @@ extern "C"
         }
 
         std::vector<terra::driver::SpectrumFrameInfo> frames;
+        dev->prepareBadPixelCorrection();
         const terra_status_t status = executeDeviceEntry(handle, [&]() { return driver->getSpectraInfoFromFrameBuffer(frames, autoCheck != 0); });
         if (status != TERRA_OK)
         {
@@ -1486,11 +1597,12 @@ extern "C"
         const int copyFrames = std::min(static_cast<int>(frames.size()), *frameCount);
         for (int index = 0; index < copyFrames; ++index)
         {
-            const terra::driver::SpectrumFrameInfo &frame = frames[static_cast<size_t>(index)];
+            terra::driver::SpectrumFrameInfo &frame = frames[static_cast<size_t>(index)];
             if (static_cast<int>(frame.spectrum.size()) != *pixels)
             {
                 return TERRA_ERR_INVALID_RESPONSE;
             }
+            dev->correctBadPixels(frame.spectrum);
             std::memcpy(spectra + index * (*pixels), frame.spectrum.data(), frame.spectrum.size() * sizeof(double));
             frameInfos[index].integration_time_ms = frame.integrationTimeMs;
             frameInfos[index].frame_index = frame.frameIndex;
@@ -1513,13 +1625,21 @@ extern "C"
             return TERRA_ERR_INVALID_PARAM;
         }
 
+        dev->prepareBadPixelCorrection();
+        const std::weak_ptr<terra::core::LogicalDevice> weakDevice = dev;
         return executeDeviceEntry(handle, [&]() { return driver->startSpectrumStreaming(
-            [handle, cb, user_data](const std::vector<double> &data)
+            [handle, cb, user_data, weakDevice](const std::vector<double> &data)
             {
                 if (cb)
                 {
-                    SpectrumCallbackScope scope;
-                    cb(handle, data.data(), static_cast<int32_t>(data.size()), user_data);
+                    const auto device = weakDevice.lock();
+                    if (device)
+                    {
+                        std::vector<double> scratch;
+                        const auto &output = device->correctedSpectrum(data, scratch);
+                        SpectrumCallbackScope scope;
+                        cb(handle, output.data(), static_cast<int32_t>(output.size()), user_data);
+                    }
                 }
             }); });
 
@@ -2439,7 +2559,16 @@ extern "C"
         }
 
         std::vector<int> vec(pts, pts + n);
-        return executeDeviceOperation(handle, [&]() { return driver->setBadPixels(vec); });
+        dev->prepareBadPixelCorrection();
+        return dev->executeOperation([&](terra::driver::IDevice &)
+        {
+            const terra_status_t status = driver->setBadPixels(vec);
+            if (status == TERRA_OK)
+            {
+                dev->updateBadPixels(vec);
+            }
+            return status;
+        });
     }
 
     TERRA_API terra_status_t terra_calib_get_bad_pixels(terra_handle_t handle, int32_t *pts, int *n)
@@ -2461,7 +2590,16 @@ extern "C"
         }
 
         std::vector<int> vec;
-        auto st = executeDeviceOperation(handle, [&]() { return driver->getBadPixels(vec); });
+        dev->prepareBadPixelCorrection();
+        const terra_status_t st = dev->executeOperation([&](terra::driver::IDevice &)
+        {
+            const terra_status_t status = driver->getBadPixels(vec);
+            if (status == TERRA_OK)
+            {
+                dev->updateBadPixels(vec);
+            }
+            return status;
+        });
         if (st != TERRA_OK)
         {
             return st;

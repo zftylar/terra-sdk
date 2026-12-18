@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace terra::core
 {
@@ -32,6 +33,17 @@ class LogicalDevice
     terra_status_t getProductId(uint16_t &productId) const;
 
     std::string getSerialNumber() const;
+
+    /** 首次采集前加载坏点配置。 */
+    void prepareBadPixelCorrection();
+    /** 成功读写后同步坏点配置。 */
+    void updateBadPixels(const std::vector<int> &pixels);
+    /** 同步光谱反转状态以映射物理坏点。 */
+    void updateBadPixelInversion(bool inverted);
+    /** 校正待返回的完整光谱。 */
+    void correctBadPixels(std::vector<double> &spectrum) const;
+    /** 连续采集仅在有坏点时复制并校正回调帧。 */
+    const std::vector<double> &correctedSpectrum(const std::vector<double> &spectrum, std::vector<double> &scratch) const;
 
     /**
      * @brief 使用设备已有工作队列执行完整操作；未迁移的设备保留原有调用路径。
@@ -62,6 +74,10 @@ class LogicalDevice
     bool closed_ = false; // 当前逻辑设备是否已完成关闭。
     mutable std::mutex serialMutex_; // 保护序列号缓存的并发访问。
     mutable std::string cachedSn_;
+    mutable std::mutex badPixelMutex_; // 保护采集与参数设置共享的坏点配置。
+    std::vector<int> badPixels_; // 已排序、去重的坏点索引。
+    bool badPixelsLoaded_ = false; // 当前连接已读取或设置坏点配置。
+    bool badPixelInverted_ = false; // 当前输出是否反转。
     uint16_t vendorId_ = 0;              // 连接时从 USB 描述符读取的厂商 ID。
     uint16_t productId_ = 0;             // 连接时从 USB 描述符读取的产品 ID。
     bool hasUsbIdentifiers_ = false;     // 当前逻辑设备是否具备有效 USB VID/PID。

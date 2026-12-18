@@ -1197,29 +1197,27 @@ terra_status_t UnknownSpectrometer::getBadPixels(std::vector<int> &pixels)
     {
         return TERRA_ERR_DEVICE_CLOSED;
     }
-    std::vector<uint8_t> response;
-    const terra_status_t status = transport_->transfer(SpectrometerCmd::cmd_get_bad_pixel, response, RESPONSE_DATA_LENGTH);
-    if (status != TERRA_OK)
+    std::vector<uint8_t> resp;
+    auto st = transport_->transfer(SpectrometerCmd::cmd_get_bad_pixel, resp, RESP_DATA_LENGTH);
+    if (st != TERRA_OK)
     {
-        return status;
+        return st;
     }
-    pixels.clear();
-    const std::string raw(response.begin(), response.end());
-    for (size_t offset = 0; offset + 4 <= raw.size(); offset += 4)
+    std::string badRaw = std::string(resp.begin(), resp.end());
+
+    const size_t count = badRaw.length() / 4;
+    for (size_t i = 0; i < count; i++)
     {
-        const std::string item = raw.substr(offset, 4);
-        if (item == "0000")
+        const std::string item = badRaw.substr(i * 4, 4);
+        if ("0000" != item && !item.empty())
         {
-            continue;
-        }
-        try
-        {
-            pixels.push_back(std::stoi(item));
-        }
-        catch (...)
-        {
-            pixels.clear();
-            return TERRA_ERR_INVALID_RESPONSE;
+            try
+            {
+                pixels.push_back(std::stoi(item));
+            }
+            catch (...)
+            {
+            }
         }
     }
     return TERRA_OK;
@@ -1236,20 +1234,25 @@ terra_status_t UnknownSpectrometer::setBadPixels(const std::vector<int> &pixels)
     {
         return TERRA_ERR_INVALID_PARAM;
     }
-    std::string payload;
+    // 固定发送四个四位ASCII槽位，0000表示未设置的坏像素槽位。
+    std::string result;
     for (int pixel : pixels)
     {
         if (pixel < 0 || pixel > 9999)
         {
             return TERRA_ERR_INVALID_PARAM;
         }
-        std::ostringstream item;
-        item << std::setw(4) << std::setfill('0') << pixel;
-        payload += item.str();
+        // 转换为4位数字字符串
+        std::string str = std::to_string(pixel);
+        result += std::string(4 - str.length(), '0') + str;
     }
-    std::vector<uint8_t> request = SpectrometerCmd::cmd_set_bad_pixel;
-    request.insert(request.end(), payload.begin(), payload.end());
-    return transport_->write(request);
+    while (result.size() < 16)
+    {
+        result += "0000";
+    }
+    auto req = SpectrometerCmd::cmd_set_bad_pixel;
+    req.insert(req.end(), result.begin(), result.end());
+    return transport_->write(req);
 }
 
 terra_status_t UnknownSpectrometer::setMotherboardPower(bool enabled)

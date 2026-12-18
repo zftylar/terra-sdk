@@ -267,6 +267,11 @@ class TERRA_API GODPSpectrometer : public IBufferedSpectrometer, public IDeviceO
 
     // 使用设备坏像素列表对光谱中的异常像素进行相邻插值。
     void applyBadPixelCorrection(std::vector<double> &spectrum) const;
+    /** GODP 采集链路在降噪前完成坏点校正。 */
+    bool correctsBadPixelsInternally() const override
+    {
+        return true;
+    }
 
     std::shared_ptr<core::ModelProfile> profile_;
     std::shared_ptr<transport::IUsbTransport> transport_;

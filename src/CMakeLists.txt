@@ -8,6 +8,8 @@ set(TERRA_SOURCES
         core/DeviceModelConfigData.h
         core/ModelProfile.cpp
         services/DiscoveryService.cpp
+        services/NetDiscovery.cpp
+        services/DeviceDiscovery.cpp
         drivers/spectrometer/usb/UnknownSpectrometer.cpp
         drivers/spectrometer/usb/UsbMotherboardPowerInitializer.cpp
         drivers/spectrometer/usb/UsbMotherboardPowerInitializer.h
@@ -112,7 +114,7 @@ function(configure_terra_target target_name)
 
     if(WIN32)
         target_include_directories(${target_name} PRIVATE ${LIBUSB_INCLUDE})
-        target_link_libraries(${target_name} PRIVATE ${LIBUSB_LIB} ws2_32)
+        target_link_libraries(${target_name} PRIVATE ${LIBUSB_LIB} ws2_32 iphlpapi)
         target_compile_definitions(${target_name} PRIVATE _CRT_SECURE_NO_WARNINGS)
     else()
         target_link_libraries(${target_name} PRIVATE PkgConfig::LIBUSB Threads::Threads)

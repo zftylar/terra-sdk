@@ -1,8 +1,90 @@
 #include "LogicalDevice.h"
 #include "../drivers/interfaces/ISpectrometer.hpp"
+#include "../utils/BadPixelCorrection.hpp"
 
 namespace terra::core
 {
+void LogicalDevice::prepareBadPixelCorrection()
+{
+    {
+        std::lock_guard<std::mutex> lock(badPixelMutex_);
+        if (badPixelsLoaded_)
+        {
+            return;
+        }
+    }
+    executeOperation([this](driver::IDevice &device)
+    {
+        auto *spectrometer = dynamic_cast<driver::ISpectrometer *>(&device);
+        if (!spectrometer || spectrometer->correctsBadPixelsInternally())
+        {
+            updateBadPixels({});
+            return TERRA_OK;
+        }
+        bool loadPixels = false;
+        {
+            std::lock_guard<std::mutex> lock(badPixelMutex_);
+            loadPixels = !badPixelsLoaded_;
+        }
+        if (loadPixels)
+        {
+            std::vector<int> pixels;
+            const terra_status_t status = spectrometer->getBadPixels(pixels);
+            if (status != TERRA_OK && status != TERRA_ERR_NOT_SUPPORTED && status != TERRA_ERR_INVALID_RESPONSE)
+            {
+                return status;
+            }
+            if (status != TERRA_OK)
+            {
+                pixels.clear();
+            }
+            bool inverted = false;
+            if (spectrometer->getSpectrumInversion(inverted) == TERRA_OK)
+            {
+                updateBadPixelInversion(inverted);
+            }
+            updateBadPixels(pixels);
+        }
+        return TERRA_OK;
+    });
+}
+
+void LogicalDevice::updateBadPixels(const std::vector<int> &pixels)
+{
+    auto *spectrometer = dynamic_cast<driver::ISpectrometer *>(driver_.get());
+    std::lock_guard<std::mutex> lock(badPixelMutex_);
+    if (spectrometer && !spectrometer->correctsBadPixelsInternally())
+    {
+        badPixels_ = pixels;
+        utils::normalizeBadPixels(badPixels_);
+    }
+    badPixelsLoaded_ = true;
+}
+
+void LogicalDevice::updateBadPixelInversion(bool inverted)
+{
+    std::lock_guard<std::mutex> lock(badPixelMutex_);
+    badPixelInverted_ = inverted;
+}
+
+void LogicalDevice::correctBadPixels(std::vector<double> &spectrum) const
+{
+    std::lock_guard<std::mutex> lock(badPixelMutex_);
+    utils::correctBadPixels(spectrum, badPixels_, badPixelInverted_);
+}
+
+const std::vector<double> &LogicalDevice::correctedSpectrum(const std::vector<double> &spectrum, std::vector<double> &scratch) const
+{
+    std::lock_guard<std::mutex> lock(badPixelMutex_);
+    if (badPixels_.empty())
+    {
+        return spectrum;
+    }
+    scratch = spectrum;
+    utils::correctBadPixels(scratch, badPixels_, badPixelInverted_);
+    return scratch;
+}
+
 LogicalDevice::LogicalDevice(const std::shared_ptr<driver::IDevice> &driver, uint16_t vendorId,
                              uint16_t productId, bool hasUsbIdentifiers)
     : driver_(driver), vendorId_(vendorId), productId_(productId), hasUsbIdentifiers_(hasUsbIdentifiers)

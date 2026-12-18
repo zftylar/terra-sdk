@@ -84,11 +84,14 @@ int main()
     };
     check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_OK);
     check(tcp->isOpen() && profile.modelName == "QCAT-1402" && profile.pixelCount == 2112);
-    check(profile.integrationRatio == 30000 && profile.maxIntensity == 16383);
+    check(profile.integrationRatio == 30000 && profile.maxIntensity == 65535);
     check(profile.maxIntegrationTimeMs <= 4294967295.0 / profile.integrationRatio);
+    tcp->ccd = "1201";
+    check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_OK);
+    check(profile.modelName == "QCAT-1201" && profile.pixelCount == 1080);
     tcp->ccd = "unknown";
-    check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_ERR_NOT_SUPPORTED);
-    check(!tcp->isOpen() && profile.modelName.empty());
+    check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_OK);
+    check(tcp->isOpen() && profile.modelName == "QCAT-1402");
     tcp->serial = "QCAM360801";
     check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_ERR_NOT_SUPPORTED);
     tcp->serial = "QCAT123456789012";

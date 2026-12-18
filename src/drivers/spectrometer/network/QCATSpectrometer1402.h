@@ -46,7 +46,7 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
     /* 返回1402型号支持的触发和帧缓存能力。 */
     terra_capability_t capabilities() const override
     {
-        return TERRA_CAP_CCD_TEC | TERRA_CAP_TRIGGER | TERRA_CAP_FRAME_BUFFER;
+        return TERRA_CAP_TRIGGER | TERRA_CAP_FRAME_BUFFER;
     }
     /* 设置并写入设备序列号。 */
     terra_status_t setSerialNumber(const std::string &serialNumber) override;
@@ -118,7 +118,7 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
     terra_status_t setYAxisCalibrationCoefficient(const std::vector<double> &coeffs) override;
     terra_status_t getBadPixels(std::vector<int> &pixels) override;
     terra_status_t setBadPixels(const std::vector<int> &pixels) override;
-    // 设置或读取CCD TEC状态与目标温度。
+    // QCAT 不支持 CCD TEC，相关接口统一返回不支持。
     terra_status_t setCcdTecEnable(const bool &enabled) override;
     terra_status_t setCcdTecTemperature(const int &temperature) override;
     terra_status_t getCcdTecState(std::vector<uint8_t> &state) override;
@@ -133,6 +133,49 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
     terra_status_t getMinReadDataTime(double &value) const override;
     terra_status_t getMaxIntensity(double &value) const override;
     terra_status_t getPixelCount(int &value) const override;
+    /** 重连原 TCP 端点，校验设备身份并恢复控制参数。 */
+    terra_status_t reconnectTcp() override;
+
+    /**
+     * @brief
+     * 立即发送一次全零心跳并校验回显。
+     * @return 成功返回 TERRA_OK，否则返回对应错误码。
+     */
+    terra_status_t heartbeat() override;
+
+    /**
+     * @brief
+     * 设置设备心跳使能并同步启动或停止 SDK 定时发送。
+     * @param enabled 传 1 开启，0 关闭。
+     * @return 成功返回 TERRA_OK，否则返回对应错误码。
+     */
+    terra_status_t setHeartbeatEnabled(int enabled) override;
+
+    /**
+     * @brief
+     * 设置设备端心跳超时时间。
+     * @param seconds 超时秒数，范围 5 至 65535。
+     * @return 成功返回 TERRA_OK，否则返回对应错误码。
+     */
+    terra_status_t setHeartbeatTimeout(int seconds) override;
+
+    /**
+     * @brief
+     * 读取设备当前的心跳配置。
+     * @param enabled 输出使能状态，1 开启，0 关闭。
+     * @param seconds 输出设备超时秒数。
+     * @return 成功返回 TERRA_OK，否则返回对应错误码。
+     */
+    terra_status_t getHeartbeatConfig(int *enabled, int *seconds) override;
+
+    /**
+     * @brief
+     * 查询 SDK 心跳状态，不发送网络请求。
+     * @param status 输出定时发送状态及最近错误。
+     * @return 成功返回 TERRA_OK，否则返回对应错误码。
+     */
+    terra_status_t getHeartbeatStatus(terra_heartbeat_status_t *status) override;
+
     terra_status_t setAverageTimes(int times) override;
     terra_status_t setTriggerMode(int mode) override;
     terra_status_t setFrameBufferNumber(int count) override;
@@ -169,6 +212,22 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
   private:
     // 读取设备初始化参数；仅序列号读取失败会阻止设备打开。
     terra_status_t initializeDevice();
+    /** 首次采集前读取并校验 CCD 配置。 */
+    terra_status_t prepareAcquisitionConfiguration();
+    /** 参数读写前确认恢复后的 TCP 会话仍对应原设备。 */
+    terra_status_t reconnectParameterSession(bool manual = false, bool readingRecovery = false) const;
+
+    // 校验心跳回显或解析配置查询，失败时停用定时任务。
+    terra_status_t exchangeHeartbeat(uint8_t sub, int value, int *enabled = nullptr, int *seconds = nullptr) const;
+
+    // 新会话探测并恢复期望配置。
+    terra_status_t configureHeartbeat() const;
+
+    // 更新本地心跳状态并调度下一次发送。
+    void scheduleHeartbeat(bool running, terra_status_t error) const;
+
+    // 在完整的设备事务之间发送到期心跳。
+    terra_status_t pollHeartbeat() const;
     /* 发送已经按QCAT协议组织的命令。 */
     terra_status_t sendCommand(const std::vector<uint8_t> &command) const;
     // 仅发送固定18字节请求；09由光谱接收路径处理，其余由控制事务收回复。
@@ -194,11 +253,13 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
      */
     terra_status_t applyFrameBufferNumber(int count);
     /** 恢复已打开设备的 TCP 会话及采集配置。 */
-    terra_status_t restoreControlConnection();
+    terra_status_t restoreControlConnection(bool manual = false);
     /* 根据返回帧数和平均次数计算并设置设备实际采集帧数。 */
     terra_status_t configureDetectionFrameCount();
     terra_status_t readRawFrames(int startIndex, int count, std::vector<uint8_t> &raw);
     terra_status_t decodeFrame(const uint8_t *raw, size_t length, std::vector<double> &spectrum) const;
+    /** 根据型号静态最大强度取得默认 ADC 位深。 */
+    int defaultAdcBits() const;
     size_t frameBytes() const;
     /* 在设备工作线程中获取当前缓存组并投递每一帧回调。 */
     terra_status_t acquireStreamingSpectra();
@@ -210,10 +271,12 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
     void callbackLoop();
 
     std::shared_ptr<core::ModelProfile> profile_;         // 型号配置。
+    const double defaultIntegrationRatio_;              // 型号静态配置的积分时间换算比例。
     std::shared_ptr<transport::ITcpTransport> transport_; // TCP传输层。
     mutable std::string ccdModel_;                        // 缓存最近一次成功读取或设置的CCD型号。
     mutable std::string ccdFrequency_;                    // 缓存最近一次成功读取或设置的CCD频率。
-    mutable int ccdAdcBits_ = 14;                          // 缓存最近一次成功读取或设置的CCD ADC位数。
+    mutable int ccdAdcBits_ = 16;                          // 缓存最近一次成功读取或设置的CCD ADC位数。
+    mutable bool acquisitionConfigurationReady_ = false; // 标记当前会话的采集配置已经从设备校验。
     std::string firmwareVersion_;                         // 缓存最近一次成功读取或设置的固件版本。
     std::string serialNumber_;                            // 设备序列号。
     std::atomic<bool> opened_;                            // 设备打开状态。
@@ -224,7 +287,6 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
     bool frameBufferNeedsReady_ = false;                 // 切换配置后首次读取必须等待新缓存组就绪。
     int triggerMode_ = 0; // 最近成功下发的触发模式，0 为内触发。
     std::atomic<bool> stopRequested_{false}; // 允许停止请求中断外触发就绪等待。
-    std::atomic<bool> readingSpectrum_{false}; // 标记正在接收09光谱，允许停止时关闭连接取消读取。
     int averageTimes_;                                    // 光谱平均次数。
     double integrationTimeMs_;                            // 当前积分时间。
     double detectionIntegrationTimeMs_;                   // 最近一次配置采集帧数时的积分时间。
@@ -252,6 +314,13 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
     mutable DeviceCommandExecutor commandExecutor_;
     /* 保护完整命令请求和响应事务。 */
     mutable std::recursive_mutex transactionMutex_;
+    mutable std::mutex heartbeatMutex_; // 保护本地状态快照，查询不阻塞采集。
+    mutable terra_heartbeat_status_t heartbeatStatus_{0, TERRA_OK}; // 定时心跳及最近错误。
+    mutable std::chrono::steady_clock::time_point nextHeartbeat_; // 下次发送时间，仅设备线程访问。
+    mutable bool heartbeatConfigured_ = false; // 初次初始化完成后在新 TCP 会话恢复配置。
+    mutable bool heartbeatFailed_ = false; // 心跳失败后等待显式重连。
+    bool heartbeatEnabled_ = true; // 用户期望的心跳开关。
+    int heartbeatSeconds_ = 0; // 打开时初始化设备端超时秒数。
     int cachedFrameCount_; // 设备中已经准备好的缓存组数量。
     bool profileEnabled_ = std::getenv("TERRA_QCAT_PROFILE") != nullptr; // 按环境开关启用分段统计，不在采集循环输出。
     uint64_t profileChecks_ = 0; // 状态查询总次数。

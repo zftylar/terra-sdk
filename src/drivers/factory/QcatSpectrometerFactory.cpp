@@ -94,7 +94,6 @@ terra_status_t QcatSpectrometerFactory::probe(const std::shared_ptr<transport::I
     }
     terra_status_t status = tcp->open();
     std::string serial;
-    std::string ccd;
     if (status == TERRA_OK)
     {
         status = queryIdentity(*tcp, 0x00, serial);
@@ -103,13 +102,19 @@ terra_status_t QcatSpectrometerFactory::probe(const std::shared_ptr<transport::I
     {
         status = TERRA_ERR_NOT_SUPPORTED;
     }
-    if (status == TERRA_OK)
+    if (status == TERRA_OK && !core::getQcatModelProfile(serial, std::string(), profile))
     {
-        status = queryIdentity(*tcp, 0x24, ccd);
-    }
-    if (status == TERRA_OK && !core::getQcatModelProfile(serial, ccd, profile))
-    {
-        status = TERRA_ERR_NOT_SUPPORTED;
+        std::string ccd;
+        const terra_status_t ccdStatus = queryIdentity(*tcp, 0x24, ccd);
+        if (!tcp->isOpen() || ccdStatus == TERRA_ERR_TIMEOUT || ccdStatus == TERRA_ERR_DEVICE_IO)
+        {
+            status = ccdStatus == TERRA_OK ? TERRA_ERR_DEVICE_CLOSED : ccdStatus;
+        }
+        else if (ccdStatus != TERRA_OK || !core::getQcatModelProfile(serial, ccd, profile))
+        {
+            // CCD 型号未配置时使用工厂默认型号，采集前仍须校验实际型号。
+            status = core::getQcatModelProfile(serial, "1402", profile) ? TERRA_OK : TERRA_ERR_NOT_SUPPORTED;
+        }
     }
     if (status != TERRA_OK)
     {

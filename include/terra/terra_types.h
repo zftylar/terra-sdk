@@ -121,6 +121,63 @@ extern "C"
         char local_ip[64];
     } terra_net_param_t;
 
+    /** 网口光谱仪系列。 */
+    typedef enum terra_net_device_family_e
+    {
+        TERRA_NET_DEVICE_FAMILY_QCAM = 1,
+        TERRA_NET_DEVICE_FAMILY_QCAT = 2,
+    } terra_net_device_family_t;
+
+    /** SDK 本地心跳状态，读取时无需等待设备网络响应。 */
+    typedef struct
+    {
+        int32_t running;           // 定时心跳是否运行。
+        terra_status_t last_error; // 心跳停止原因，正常时为 TERRA_OK。
+    } terra_heartbeat_status_t;
+
+    /** 网口光谱仪发现结果。字符串字段均以零结尾。 */
+    typedef struct
+    {
+        terra_net_device_family_t device_family; // 由设备序列号识别的系列。
+        char serial_number[17]; // 设备序列号，最多 16 字节。
+        char remote_ip[16];     // 设备 IPv4 地址。
+        char local_ip[16];      // 收到应答的本机 IPv4 地址。
+    } terra_net_discovery_info_t;
+
+    /** 发现时选择的通信方式，可按位组合。 */
+    typedef enum
+    {
+        TERRA_DISCOVERY_USB = 1,
+        TERRA_DISCOVERY_SERIAL = 2,
+        TERRA_DISCOVERY_NET = 4,
+        TERRA_DISCOVERY_ALL = 7
+    } terra_discovery_transport_t;
+
+    /** 统一发现选项，使用零初始化后填写 struct_size。 */
+    typedef struct
+    {
+        uint32_t struct_size; // 当前结构体大小。
+        uint32_t transports; // 通信方式组合，零表示全部。
+        int32_t timeout_ms; // 网口扫描窗口，零表示1000毫秒。
+        int32_t serial_timeout_ms; // 每个串口查询超时，零表示300毫秒。
+        char local_ip[64]; // 网口扫描网卡，空表示所有网卡。
+    } terra_discovery_options_t;
+
+    /** 统一设备发现结果，扫描结束后不持有设备连接。 */
+    typedef struct
+    {
+        uint32_t transport; // 单个通信方式标志。
+        terra_device_type_t type; // 设备类型。
+        char serial_number[64]; // 业务序列号。
+        char model[64]; // 已识别型号，网口只提供系列名。
+        char address[128]; // COM端口、POSIX路径或远端IP。
+        char local_ip[64]; // 网口接收广播的本机IP。
+        int32_t port; // 网口默认连接端口5001，设备实际配置可能不同。
+        int32_t baud_rate; // 串口波特率115200。
+        int32_t usb_bus; // USB总线号。
+        int32_t usb_address; // USB地址，仅本次插入有效。
+    } terra_discovery_device_info_t;
+
     // ============================================================
     //  串口激光器连接参数
     // ============================================================

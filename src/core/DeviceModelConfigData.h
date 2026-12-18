@@ -108,10 +108,11 @@ static constexpr std::array<QcamCcdConfig, 6> QCAM_CCD_CONFIGS = {{
     {"QCAM-7031", "7031", 1044, 300.0, 4.8, 12000000.0, 4.8, 262143.0, false},
 }};
 
-    // QCAT网口设备按CCD型号选择的采集参数；使用TCP连接，SDK属于TCP Client
-    static constexpr std::array<QcamCcdConfig, 1> QCAT_CCD_CONFIGS = {{
-        {"QCAT-1402", "1402", 2112, 30000.0, 0.01823, 143165.0, 0.0317, 16383.0, false},
-    }};
+// QCAT网口设备按CCD型号选择的采集参数；使用TCP连接，SDK属于TCP Client
+static constexpr std::array<QcamCcdConfig, 2> QCAT_CCD_CONFIGS = {{
+    {"QCAT-1402", "1402", 2112, 30000.0, 0.01823, 143165.0, 0.0317, 65535.0, false},
+    {"QCAT-1201", "1201", 1080, 30000.0, 0.00323, 143165.0, 0.02677, 4095.0, false},
+}};
 
 // 拉曼列表 [型号代号，激发波长，像素个数，积分时间时钟数，最小积分时间，最大积分时间，最小读出时间（一次完整光谱时间），最大强度值，最大激光功率]
 static constexpr std::array<RamanModelConfig, 8> RAMAN_MODEL_CONFIGS = {{

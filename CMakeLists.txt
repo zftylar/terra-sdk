@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 
 # 重要：添加 C 语言支持
-project(TerraSDK VERSION 1.1.0 LANGUAGES C CXX)
+project(TerraSDK VERSION 1.1.1 LANGUAGES C CXX)
 
 # Windows 的 MSVC 使用 /utf-8；GCC/Clang 使用对应的源文件编码选项。
 if(MSVC)

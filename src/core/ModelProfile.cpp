@@ -135,7 +135,8 @@ bool getQcatModelProfile(const std::string &serialNumber, const std::string &ccd
     }
     for (const auto &config : QCAT_CCD_CONFIGS)
     {
-        if (ccdModel.find(config.ccdModelKeyword) != std::string::npos)
+        // 未写入 CCD 型号时，只有唯一的 QCAT 型号配置才能用于建立工厂设备对象。
+        if ((ccdModel.empty() && QCAT_CCD_CONFIGS.size() == 1) || ccdModel.find(config.ccdModelKeyword) != std::string::npos)
         {
             profile.serialNumber = serialNumber;
             profile.modelName = config.modelName;

@@ -49,6 +49,76 @@ class ISpectrometer : public virtual IDevice
         return TERRA_ERR_NOT_SUPPORTED;
     }
 
+    /**
+     * @brief
+     * 重建当前设备的 TCP 控制会话。
+     * @return 不支持重连的驱动返回 TERRA_ERR_NOT_SUPPORTED。
+     */
+    virtual terra_status_t reconnectTcp()
+    {
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+
+    /**
+     * @brief
+     * 立即发送一次全零心跳并校验回显。
+     * @return 成功返回 TERRA_OK，否则返回对应错误码。
+     */
+    virtual terra_status_t heartbeat()
+    {
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+
+    /**
+     * @brief
+     * 设置设备心跳使能并同步启动或停止 SDK 定时发送。
+     * @param enabled 传 1 开启，0 关闭。
+     * @return 成功返回 TERRA_OK，否则返回对应错误码。
+     */
+    virtual terra_status_t setHeartbeatEnabled(int enabled)
+    {
+        (void)enabled;
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+
+    /**
+     * @brief
+     * 设置设备端心跳超时时间。
+     * @param seconds 超时秒数，范围 5 至 65535。
+     * @return 成功返回 TERRA_OK，否则返回对应错误码。
+     */
+    virtual terra_status_t setHeartbeatTimeout(int seconds)
+    {
+        (void)seconds;
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+
+    /**
+     * @brief
+     * 读取设备当前的心跳配置。
+     * @param enabled 输出使能状态，1 开启，0 关闭。
+     * @param seconds 输出设备超时秒数。
+     * @return 成功返回 TERRA_OK，否则返回对应错误码。
+     */
+    virtual terra_status_t getHeartbeatConfig(int *enabled, int *seconds)
+    {
+        (void)enabled;
+        (void)seconds;
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+
+    /**
+     * @brief
+     * 查询 SDK 心跳状态，不发送网络请求。
+     * @param status 输出定时发送状态及最近错误。
+     * @return 成功返回 TERRA_OK，否则返回对应错误码。
+     */
+    virtual terra_status_t getHeartbeatStatus(terra_heartbeat_status_t *status)
+    {
+        (void)status;
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+
     // ---- 采集参数 ----
     virtual terra_status_t setIntegrationTime(double ms) = 0;
     virtual terra_status_t getIntegrationTime(double &ms) = 0;
@@ -173,6 +243,11 @@ class ISpectrometer : public virtual IDevice
 
     // 获取坏像素位置。
     virtual terra_status_t getBadPixels(std::vector<int> &pixels) = 0;
+    /** 驱动已在自身处理链路校正坏点时返回 true。 */
+    virtual bool correctsBadPixelsInternally() const
+    {
+        return false;
+    }
     // 设置坏像素位置。
     virtual terra_status_t setBadPixels(const std::vector<int> &pixels) = 0;
 

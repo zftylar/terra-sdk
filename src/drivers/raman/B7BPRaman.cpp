@@ -1123,7 +1123,7 @@ terra_status_t B7BPRaman::waitForSpectrumReady()
         {
             return TERRA_ERR_TIMEOUT;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 }
 

@@ -131,6 +131,88 @@ TERRA_API terra_status_t terra_connect_net_device(const terra_net_param_t *param
 TERRA_API terra_status_t terra_connect_tcp_device(const terra_net_param_t *param, terra_handle_t *handle);
 
 /**
+ * @brief
+ * 使用原地址重连 QCAT TCP 设备并核对序列号，恢复采集参数并清空帧缓存。请先停止采集。
+ * @param handle 已连接且尚未关闭的设备句柄。
+ * @return 成功返回 TERRA_OK，序列号不符返回 TERRA_ERR_INVALID_RESPONSE，失败后可重试或关闭句柄。
+ */
+TERRA_API terra_status_t terra_reconnect_tcp_device(terra_handle_t handle);
+
+/**
+ * @brief
+ * 立即发送一次全零心跳并校验回显。
+ * @param handle QCAT TCP 设备句柄。
+ * @return 成功返回 TERRA_OK，不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+ */
+TERRA_API terra_status_t terra_net_heartbeat(terra_handle_t handle);
+
+/**
+ * @brief
+ * 设置设备心跳使能并同步启动或停止 SDK 定时发送。
+ * @param handle QCAT TCP 设备句柄。
+ * @param enabled 传 1 开启，0 关闭。
+ * @return 成功返回 TERRA_OK，不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+ */
+TERRA_API terra_status_t terra_net_set_heartbeat_enabled(terra_handle_t handle, int enabled);
+
+/**
+ * @brief
+ * 设置设备端心跳超时时间。
+ * @param handle QCAT TCP 设备句柄。
+ * @param seconds 超时秒数，范围 5 至 65535。
+ * @return 成功返回 TERRA_OK，不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+ */
+TERRA_API terra_status_t terra_net_set_heartbeat_timeout(terra_handle_t handle, int seconds);
+
+/**
+ * @brief
+ * 读取设备当前的心跳配置。
+ * @param handle QCAT TCP 设备句柄。
+ * @param enabled 输出使能状态，1 开启，0 关闭。
+ * @param seconds 输出设备超时秒数。
+ * @return 成功返回 TERRA_OK，不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+ */
+TERRA_API terra_status_t terra_net_get_heartbeat_config(terra_handle_t handle, int *enabled, int *seconds);
+
+/**
+ * @brief
+ * 查询 SDK 心跳状态，不发送网络请求。
+ * @param handle QCAT TCP 设备句柄。
+ * @param status 输出定时发送状态及最近错误。
+ * @return 成功返回 TERRA_OK，不支持时返回 TERRA_ERR_NOT_SUPPORTED。
+ */
+TERRA_API terra_status_t terra_net_get_heartbeat_status(terra_handle_t handle, terra_heartbeat_status_t *status);
+
+/**
+ * @brief 通过 UDP 广播发现局域网内的 QCAM 和 QCAT 光谱仪。
+ *
+ * 同步扫描，发现窗口结束或数组填满时返回。发现阶段不建立连接，结果不包含连接端口。
+ *
+ * @param local_ip 本机 IPv4 地址，空字符串或 NULL 扫描所有可用 IPv4 网卡。
+ * @param timeout_ms 发现窗口毫秒数，必须大于零。
+ * @param devices 调用方分配的结果数组。
+ * @param capacity 数组容量，必须大于零。超出容量的结果将被截断。
+ * @param count 输出写入的条数，正常结束但未发现设备时为零。
+ * @return 成功返回 TERRA_OK，无匹配本机网卡时返回 TERRA_ERR_DEVICE_NOT_FOUND。
+ */
+TERRA_API terra_status_t terra_discover_net_devices(const char *local_ip, int timeout_ms,
+                                                   terra_net_discovery_info_t *devices, int capacity, int *count);
+
+/**
+ * @brief
+ * 同步发现USB设备、115200波特率串口激光器和广播网口光谱仪，不注册设备句柄。
+ * 串口按序列号前四字符识别，仅查询身份；已占用端口会跳过。
+ * 各通信方式依次扫描，串口超时按端口累计，USB扫描沿用现有超时。
+ * @param options 扫描选项，NULL使用默认配置。
+ * @param devices 输出数组，capacity为零时允许NULL。
+ * @param capacity 数组容量，必须非负。
+ * @param count 输出完整发现数量，超过capacity时仅写入前capacity项，调用方应增大容量重新扫描。
+ * @return 任一通信方式完成时返回TERRA_OK；全部失败时返回扫描错误；未发现设备返回成功且count为零。
+ */
+TERRA_API terra_status_t terra_discover_devices(const terra_discovery_options_t *options,
+                                               terra_discovery_device_info_t *devices, int capacity, int *count);
+
+/**
  * @brief 自动初始化 SDK 并连接串口激光器。
  *
  * 串口激光器不会被 terra_connect_usb_devices 自动扫描，调用方必须明确提供 COM 端口和串口参数。
@@ -923,6 +1005,8 @@ TERRA_API terra_status_t terra_start_spectrum_streaming(terra_handle_t handle, t
 
 /**
  * @brief 停止连续采谱。
+ * QCAT 正常停止时收完已请求的整组数据，丢弃待回调光谱，保持 TCP 连接和心跳设置。
+ * 从回调外调用时会等待正在执行的回调结束。通信异常仍按接收超时和协议错误处理。
  *
  * QCAM、GODP、QMHS 和 TREH：从其他线程调用时，成功返回前会等待正在执行的回调结束，
  * 并丢弃尚未执行的回调；停止完成后，除非重新启动，否则不再调用回调。
