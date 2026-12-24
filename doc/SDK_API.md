@@ -1,4 +1,4 @@
-# Terra SDK 1.1.1 C API 接口文档
+# Terra SDK 1.1.3 C API 接口文档
 
 本文档依据 `include/terra/terra.h`、`terra_types.h`、`terra_status.h` 和 `terra_version.h` 生成。
 
@@ -252,9 +252,10 @@ TERRA_API terra_status_t terra_discover_devices(const terra_discovery_options_t 
                                                terra_discovery_device_info_t *devices, int capacity, int *count);
 ```
 
-同步发现USB设备、串口激光器和广播网口光谱仪，不注册设备句柄。
-各通信方式依次扫描，串口超时按端口累计，USB扫描沿用现有超时。
 
+同步发现USB设备、115200波特率串口激光器和广播网口光谱仪，不注册设备句柄。
+串口按序列号前四字符识别，仅查询身份；已占用端口会跳过。
+各通信方式依次扫描，串口超时按端口累计，USB扫描沿用现有超时。
 - 参数 `options`：扫描选项，NULL使用默认配置。
 - 参数 `devices`：输出数组，capacity为零时允许NULL。
 - 参数 `capacity`：数组容量，必须非负。
@@ -1772,6 +1773,18 @@ TERRA_API terra_status_t terra_calib_set_acn_correction(terra_handle_t handle, c
 - 返回：TERRA_OK 表示成功。
 
 ## API 变更列表
+
+### 1.1.3（2026-12-24，相对 1.1.2）
+
+- 公共接口声明、类型和状态定义未检测到变化。
+- 版本标识：`1.1.2` → `1.1.3`。
+- 行为变化及兼容性：未自动判定，发布前请人工核对。
+
+### 1.1.2（2026-12-22，相对 1.1.1）
+
+- 公共接口声明、类型和状态定义未检测到变化。
+- 版本标识：`1.1.1` → `1.1.2`。
+- 行为变化及兼容性：未自动判定，发布前请人工核对。
 
 ### 1.1.1（2026-12-18，相对 1.1.0）
 

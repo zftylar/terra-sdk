@@ -49,6 +49,8 @@ bool isCalibrationRead(uint8_t main, uint8_t sub)
 
 const int MAX_FRAME_BUFFER_COUNT = 5000;
 const int MAX_READY_CACHE_GROUPS = 8;
+const int FRAME_READY_MIN_TIMEOUT_MS = 2000; // 为配置切换和设备缓存启动保留等待时间。
+const int FRAME_READY_POLL_INTERVAL_MS = 1; // 未就绪时限制查询频率，避免持续占用固件处理时间。
 const size_t DEVICE_COMMAND_QUEUE_LIMIT = 128; // 设备普通命令队列上限。
 const size_t CALLBACK_QUEUE_LIMIT = 32; // 待回调光谱队列上限。
 const size_t STREAM_BATCH_MEMORY_LIMIT = 64u * 1024u * 1024u; // 单批采集临时数据上限。
@@ -330,9 +332,24 @@ terra_status_t QCATSpectrometer1402::queryRawResponse(const std::vector<uint8_t>
     }
     const size_t expected = 16;
     const uint8_t sub = command.size() > 1 ? command[1] : 0;
+    const auto transactionStart = std::chrono::steady_clock::now();
+    // 控制事务失败时记录命令、阶段和已收长度，正常查询不输出日志。
+    const auto traceFailure = [&](const char *stage, terra_status_t result, size_t received)
+    {
+        std::ostringstream message;
+        message << "Control transaction failed: serial=" << serialNumber_ << " model=" << (profile_ ? profile_->modelName : "unknown")
+                << " command=" << std::hex << std::uppercase << std::setfill('0')
+                << std::setw(2) << static_cast<unsigned int>(command[0]) << ' '
+                << std::setw(2) << static_cast<unsigned int>(sub) << std::dec
+                << " stage=" << stage << " status=" << result << " received=" << received << '/' << expected
+                << " elapsed_ms=" << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - transactionStart).count()
+                << " tcp_open=" << transport_->isOpen();
+        logging::warn("QCATSpectrometer1402", message.str());
+    };
     terra_status_t status = sendRawCommand(command);
     if (status != TERRA_OK)
     {
+        traceFailure("send", status, 0);
         return status;
     }
     const auto start = std::chrono::steady_clock::now();
@@ -340,6 +357,7 @@ terra_status_t QCATSpectrometer1402::queryRawResponse(const std::vector<uint8_t>
     status = transport_->receiveExact(*response, 5, timeout, timeout, timeout);
     if (status != TERRA_OK || response->size() != 5)
     {
+        traceFailure("receive_header", status == TERRA_OK ? TERRA_ERR_INVALID_RESPONSE : status, response->size());
         return status == TERRA_OK ? TERRA_ERR_INVALID_RESPONSE : status;
     }
     const bool error = (*response)[0] == 0xFF && (*response)[1] == 0xFF;
@@ -347,6 +365,7 @@ terra_status_t QCATSpectrometer1402::queryRawResponse(const std::vector<uint8_t>
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     if (elapsed >= timeout)
     {
+        traceFailure("receive_deadline", TERRA_ERR_TIMEOUT, response->size());
         transport_->close();
         return TERRA_ERR_TIMEOUT;
     }
@@ -355,6 +374,7 @@ terra_status_t QCATSpectrometer1402::queryRawResponse(const std::vector<uint8_t>
     status = transport_->receiveExact(tail, length - 5, remaining, remaining, remaining);
     if (status != TERRA_OK || tail.size() != length - 5)
     {
+        traceFailure("receive_tail", status == TERRA_OK ? TERRA_ERR_INVALID_RESPONSE : status, response->size() + tail.size());
         return status == TERRA_OK ? TERRA_ERR_INVALID_RESPONSE : status;
     }
     response->insert(response->end(), tail.begin(), tail.end());
@@ -681,15 +701,7 @@ terra_status_t QCATSpectrometer1402::checkFrameBuffer(bool &complete, int &count
             ++profileNotReady_;
         }
     }
-    // 每次查询均打印实际收到的字节，包含错误回复或超时前已收到的部分。
-    /*std::ostringstream hexResponse;
-    hexResponse << "QCAT RX [0B 03]:" << std::uppercase << std::hex << std::setfill('0');
-    for (size_t index = 0; index < response.size(); ++index)
-    {
-        hexResponse << ' ' << std::setw(2) << static_cast<unsigned int>(response[index]);
-    }
-    hexResponse << " status=" << std::dec << status;
-    std::cout << hexResponse.str() << std::endl;*/
+    lastFrameBufferResponse_ = response;
     if (status != TERRA_OK)
     {
         return status;
@@ -706,8 +718,10 @@ terra_status_t QCATSpectrometer1402::checkFrameBuffer(bool &complete, int &count
 
 terra_status_t QCATSpectrometer1402::waitForReady()
 {
-    const double timeout = (std::max)((std::max)(integrationTimeMs_, 10.0) * detectFrameCount_ * 4.0, 50.0);
+    const double timeout = (std::max)((std::max)(integrationTimeMs_, 10.0) * detectFrameCount_ * 4.0,
+                                       static_cast<double>(FRAME_READY_MIN_TIMEOUT_MS));
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    size_t checks = 0; // 本次等待期间执行的缓存状态查询次数。
     for (;;)
     {
         if (closing_ || stopRequested_)
@@ -722,6 +736,7 @@ terra_status_t QCATSpectrometer1402::waitForReady()
             return s;
         }
         s = checkFrameBuffer(ready, count);
+        ++checks;
         if (s != TERRA_OK)
         {
             return s;
@@ -733,14 +748,22 @@ terra_status_t QCATSpectrometer1402::waitForReady()
         }
         if (triggerMode_ == 0 && std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count() > timeout)
         {
+            std::ostringstream message;
+            message << "Frame buffer ready timeout: serial=" << serialNumber_ << " model=" << (profile_ ? profile_->modelName : "unknown")
+                    << " integration_ms=" << integrationTimeMs_ << " frames=" << detectFrameCount_
+                    << " average=" << averageTimes_ << " trigger=" << triggerMode_ << " checks=" << checks
+                    << " timeout_ms=" << timeout << " elapsed_ms="
+                    << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()
+                    << " tcp_open=" << transport_->isOpen() << " last_response=" << std::hex << std::uppercase << std::setfill('0');
+            for (uint8_t value : lastFrameBufferResponse_)
+            {
+                message << std::setw(2) << static_cast<unsigned int>(value) << ' ';
+            }
+            logging::warn("QCATSpectrometer1402", message.str());
             return TERRA_ERR_TIMEOUT;
         }
-        // 内触发短积分时由同步查询往返自然限速，避免1ms睡眠超过一组的采集周期。
-        // 外触发可能长时间无数据，仍保留睡眠以限制空闲轮询负载。
-        if (triggerMode_ != 0)
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
+        // 仅在设备尚未就绪时退让，已就绪帧不额外增加等待。
+        std::this_thread::sleep_for(std::chrono::milliseconds(FRAME_READY_POLL_INTERVAL_MS));
     }
 }
 
@@ -793,8 +816,13 @@ terra_status_t QCATSpectrometer1402::readRawFrames(int, int count, std::vector<u
         if (status != TERRA_OK || received.size() != frameBytes()
             || !utils::AlgorithmHelper::parseBufferedFrameTail(received.data(), received.size(), ticks, index))
         {
-            std::cerr << "QCAT spectrum receive failed: status=" << status << " frame=" << frame << '/' << count
-                      << " frame_bytes=" << received.size() << '/' << frameBytes() << std::endl;
+            std::ostringstream message;
+            message << "Spectrum receive failed: serial=" << serialNumber_ << " model=" << (profile_ ? profile_->modelName : "unknown")
+                    << " status=" << (status == TERRA_OK ? TERRA_ERR_INVALID_RESPONSE : status)
+                    << " frame=" << frame << '/' << count << " frame_bytes=" << received.size() << '/' << frameBytes()
+                    << " adc_bits=" << ccdAdcBits_ << " integration_ms=" << integrationTimeMs_
+                    << " remaining_ms=" << left << " tcp_open=" << transport_->isOpen();
+            logging::warn("QCATSpectrometer1402", message.str());
             if (status == TERRA_ERR_TIMEOUT && profileEnabled_)
             {
                 profileTimeoutFrame_ = static_cast<uint64_t>(frame);
@@ -908,6 +936,7 @@ terra_status_t QCATSpectrometer1402::getSpectraFromFrameBuffer(std::vector<std::
             if (s == TERRA_ERR_TIMEOUT && !stopRequested_ && !closing_)
             {
                 ++profileRecoveries_;
+                logging::warn("QCATSpectrometer1402", "Spectrum timeout recovery started: serial=" + serialNumber_);
                 // TCP超时可能残留半组；先重连隔离旧流，再清缓存、等待并仅重试一次。
                 transport_->close();
                 s = reconnectParameterSession(false, true);
@@ -939,6 +968,8 @@ terra_status_t QCATSpectrometer1402::getSpectraFromFrameBuffer(std::vector<std::
                 {
                     s = readRawFrames(0, detectFrameCount_, raw);
                 }
+                logging::warn("QCATSpectrometer1402", "Spectrum timeout recovery finished: serial=" + serialNumber_
+                              + ", status=" + std::to_string(s));
             }
         }
         if (s == TERRA_OK)
@@ -1111,7 +1142,17 @@ terra_status_t QCATSpectrometer1402::getSpectrum(std::vector<double> &spectrum)
 
     frameBufferNumber_ = 1;
     std::vector<std::vector<double>> frames;
+    const auto start = std::chrono::steady_clock::now();
     const terra_status_t s = getSpectraFromFrameBuffer(frames, true);
+    if (s != TERRA_OK)
+    {
+        std::ostringstream message;
+        message << "Get spectrum failed: serial=" << serialNumber_ << " model=" << (profile_ ? profile_->modelName : "unknown") << " status=" << s
+                << " integration_ms=" << integrationTimeMs_ << " average=" << averageTimes_ << " trigger=" << triggerMode_
+                << " frames=" << detectFrameCount_ << " tcp_open=" << transport_->isOpen() << " elapsed_ms="
+                << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        logging::warn("QCATSpectrometer1402", message.str());
+    }
     if (s == TERRA_OK && !frames.empty())
     {
         spectrum = frames[0];

@@ -235,6 +235,10 @@ class TERRA_API RAPISpectrometer : public virtual ISpectrometer, public IDeviceO
     const std::shared_ptr<core::ModelProfile> &modelProfile() const;
 
   private:
+    // 旧版 FPGA 在自由运行模式下设置积分时间前复位 CCD，不更新缓存参数。
+    terra_status_t resetCcdState();
+
+    bool needsCcdReset_ = false; // FPGA 2.1.0 及更早版本需要复位 CCD。
     std::atomic<bool> stopRequested_{false}; // 中断外触发等待，避免停止任务被采集任务阻塞。
     int triggerMode_ = 0; // 最近成功下发的触发模式，0 为内触发。
 

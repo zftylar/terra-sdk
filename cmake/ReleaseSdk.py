@@ -210,9 +210,17 @@ def backup_output(path):
         print("已备份旧产物:", backup, flush=True)
 
 
+def wrapper_command(wrapper, archive, notes, requested_version):
+    """显式指定 C++ 版本时保持 C# 版本，否则递增 C# 补丁版本。"""
+    return [sys.executable, wrapper / "scripts/ReleaseWrappers.py", "--sdk-archive", archive,
+            "--notes-file", notes,
+            "--no-auto-upgrade-version" if requested_version is not None else "--auto-upgrade-version"]
+
+
 def main():
     """检查、升级、发布并同步使用同一 SDK 包的两个工程。"""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build-flavor", action="store_true", help="编译并打包 Flavor；默认跳过")
     parser.add_argument("--flavor", type=Path, default=ROOT.parent / "flavor")
     parser.add_argument("--wrapper", type=Path, default=ROOT.parent / "terra-sdk-wrapper")
     parser.add_argument("--build", type=Path, default=ROOT / "build", help="独立发布临时构建目录的父目录")
@@ -262,8 +270,11 @@ def main():
         raise ValueError("源码包目标版本已经存在，拒绝覆盖: " + str(source_target))
     if target.exists() and not args.version:
         raise ValueError("目标版本已经存在，拒绝覆盖: " + str(target))
-    for path in (args.flavor / "frontend/config/device-sdk.json", args.flavor / "frontend/package.json", args.wrapper / "scripts/ReleaseWrappers.py",
-                 args.wrapper / "c_sharp/c_sharp.csproj", args.wrapper / "python/build_windows.py"):
+    required_paths = [args.wrapper / "scripts/ReleaseWrappers.py", args.wrapper / "c_sharp/c_sharp.csproj",
+                      args.wrapper / "python/build_windows.py"]
+    if args.build_flavor:
+        required_paths.extend([args.flavor / "frontend/config/device-sdk.json", args.flavor / "frontend/package.json"])
+    for path in required_paths:
         if not path.is_file():
             raise ValueError("未找到应用工程文件: " + str(path))
     if (args.wrapper / "release/pending.json").exists():
@@ -284,7 +295,8 @@ def main():
                                          release_date, args.notes)
         release_notes = generate_release_notes(original[release_notes_file].decode("utf-8-sig"), doc, new, release_date)
     print(f"发布预览: {old} → {new}; API 或类型变更: {'是' if changed else '否'}", flush=True)
-    print(f"Flavor: {args.flavor}; wrapper: {args.wrapper}; ZIP: {target}", flush=True)
+    print(f"Flavor: {args.flavor if args.build_flavor else '跳过'}; wrapper: {args.wrapper}; ZIP: {target}", flush=True)
+    print("C# wrapper 版本: " + ("保持当前版本" if args.version else "自动递增 PATCH"), flush=True)
     print("C++ 工程源码 ZIP:", source_target, flush=True)
     if args.version:
         print("指定版本重发：既有 ZIP 和下游发布目录将改名备份，不递增 SDK 版本。", flush=True)
@@ -294,20 +306,21 @@ def main():
         return
     if os.name != "nt":
         raise ValueError("Windows x64 发布必须在 Windows 上执行")
-    for tool in ("cmake", "dotnet", "npm", "node"):
+    for tool in ("cmake", "dotnet") + (("npm", "node") if args.build_flavor else ()):
         if shutil.which(tool) is None:
             raise ValueError("找不到工具: " + tool)
-    if not (args.flavor / "frontend/node_modules").is_dir():
+    if args.build_flavor and not (args.flavor / "frontend/node_modules").is_dir():
         raise ValueError("Flavor 缺少 frontend/node_modules")
     if shutil.which("ninja") is None:
         raise ValueError("找不到 ninja；请将 Ninja 加入 PATH 后重试")
     flavor_output = args.flavor / "exports" / ("Flavor-TerraSDK-" + new)
     wrapper_output = args.wrapper / "output/releases" / ("TerraSDK-" + new)
-    for path in (flavor_output, wrapper_output):
+    downstream_outputs = [wrapper_output] + ([flavor_output] if args.build_flavor else [])
+    for path in downstream_outputs:
         if path.exists() and not args.version:
             raise ValueError("目标输出目录已存在，拒绝覆盖: " + str(path))
     if args.version:
-        for path in (target, source_target, flavor_output, wrapper_output):
+        for path in [target, source_target] + downstream_outputs:
             backup_output(path)
     patched_cmake = cmake_text[:match.start(1)] + new + cmake_text[match.end(3):]
     patched_version = version_text
@@ -396,10 +409,11 @@ def main():
     env["FLAVOR_TERRA_SDK_ZIP"] = str(target.resolve())
     env["FLAVOR_RELEASE_DIR"] = str(flavor_output.resolve())
     errors = []
-    try:
-        build_flavor(args.flavor, target, env)
-    except (OSError, subprocess.CalledProcessError) as error:
-        errors.append("Flavor: " + str(error))
+    if args.build_flavor:
+        try:
+            build_flavor(args.flavor, target, env)
+        except (OSError, subprocess.CalledProcessError) as error:
+            errors.append("Flavor: " + str(error))
     try:
         # wrapper 发布脚本先在隔离目录从本次 ZIP 更新原生 DLL，再构建和提交两个封装包。
         # MSVC 的 Platform=x64 会改变 .NET 工具输出目录，避免污染封装构建。
@@ -407,13 +421,12 @@ def main():
         for key in list(wrapper_env):
             if key.lower() == "platform":
                 del wrapper_env[key]
-        run([sys.executable, args.wrapper / "scripts/ReleaseWrappers.py", "--sdk-archive", target,
-             "--notes-file", release_notes_file], env=wrapper_env)
+        run(wrapper_command(args.wrapper, target, release_notes_file, args.version), env=wrapper_env)
     except (OSError, subprocess.CalledProcessError) as error:
         errors.append("C#/Python: " + str(error))
     if errors:
         raise ValueError("C++ SDK 已发布，下游发布失败；请单独恢复失败步骤：\n" + "\n".join(errors))
-    print("完成：Flavor、C# 和 Python 均使用 SDK", new, flush=True)
+    print("完成：" + ("Flavor、" if args.build_flavor else "") + "C# 和 Python 均使用 SDK", new, flush=True)
     return
 
 

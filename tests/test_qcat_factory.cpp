@@ -89,9 +89,20 @@ int main()
     tcp->ccd = "1201";
     check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_OK);
     check(profile.modelName == "QCAT-1201" && profile.pixelCount == 1080);
-    tcp->ccd = "unknown";
+    tcp->ccd = "7031";
     check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_OK);
-    check(tcp->isOpen() && profile.modelName == "QCAT-1402");
+    check(profile.modelName == "QCAT-7031" && profile.pixelCount == 1044);
+    check(profile.integrationRatio == 300 && profile.minIntegrationTimeMs == 4.8 && profile.maxIntegrationTimeMs == 12000000.0);
+    check(profile.minReadDataTime == 4.8 && profile.maxIntensity == 262143);
+    for (const std::string &keyword : {"11620", "17112", "1201", "12601", "13496", "7031", "1402"})
+    {
+        tcp->ccd = "CCD" + keyword + "-M";
+        check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_OK);
+        check(profile.modelName == "QCAT-" + keyword);
+    }
+    tcp->ccd = "unknown";
+    check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_ERR_NOT_SUPPORTED);
+    check(!tcp->isOpen() && profile.modelName.empty());
     tcp->serial = "QCAM360801";
     check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_ERR_NOT_SUPPORTED);
     tcp->serial = "QCAT123456789012";

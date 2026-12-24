@@ -257,10 +257,36 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
     /* 根据返回帧数和平均次数计算并设置设备实际采集帧数。 */
     terra_status_t configureDetectionFrameCount();
     terra_status_t readRawFrames(int startIndex, int count, std::vector<uint8_t> &raw);
-    terra_status_t decodeFrame(const uint8_t *raw, size_t length, std::vector<double> &spectrum) const;
+  protected:
+    // 解码 QCAT 帧，允许独立型号覆盖像素排列。
+    virtual terra_status_t decodeFrame(const uint8_t *raw, size_t length, std::vector<double> &spectrum) const;
+
+  private:
     /** 根据型号静态最大强度取得默认 ADC 位深。 */
     int defaultAdcBits() const;
-    size_t frameBytes() const;
+  protected:
+    // 返回当前型号的 TCP 光谱帧长度，包含 QCAT 的 24 字节帧尾。
+    virtual size_t frameBytes() const;
+
+    // 获取型号解码使用的设备配置。
+    const core::ModelProfile &decodingProfile() const
+    {
+        return *profile_;
+    }
+
+    // 获取当前解码位深。
+    int decodingAdcBits() const
+    {
+        return ccdAdcBits_;
+    }
+
+    // 获取当前光谱反转状态。
+    bool decodingInverted() const
+    {
+        return inverted_;
+    }
+
+  private:
     /* 在设备工作线程中获取当前缓存组并投递每一帧回调。 */
     terra_status_t acquireStreamingSpectra();
     /* 启动用户回调分发线程，避免回调阻塞设备工作线程。 */
@@ -321,6 +347,7 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
     mutable bool heartbeatFailed_ = false; // 心跳失败后等待显式重连。
     bool heartbeatEnabled_ = true; // 用户期望的心跳开关。
     int heartbeatSeconds_ = 0; // 打开时初始化设备端超时秒数。
+    std::vector<uint8_t> lastFrameBufferResponse_; // 保存最近一次缓存状态回复，供失败时追踪协议状态。
     int cachedFrameCount_; // 设备中已经准备好的缓存组数量。
     bool profileEnabled_ = std::getenv("TERRA_QCAT_PROFILE") != nullptr; // 按环境开关启用分段统计，不在采集循环输出。
     uint64_t profileChecks_ = 0; // 状态查询总次数。

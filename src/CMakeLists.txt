@@ -18,6 +18,12 @@ set(TERRA_SOURCES
         drivers/spectrometer/network/QCAMSpectrometer1201.cpp
         drivers/spectrometer/network/QCAMSpectrometer12601.cpp
         drivers/spectrometer/network/QCATSpectrometer1402.cpp
+        drivers/spectrometer/network/QCATSpectrometer7031.cpp
+        drivers/spectrometer/network/QCATSpectrometer1201.cpp
+        drivers/spectrometer/network/QCATSpectrometer17112.cpp
+        drivers/spectrometer/network/QCATSpectrometer12601.cpp
+        drivers/spectrometer/network/QCATSpectrometer13496.cpp
+        drivers/spectrometer/network/QCATSpectrometer11620.cpp
         drivers/spectrometer/network/QCAMSpectrometer13496.cpp
         drivers/spectrometer/network/QCAMSpectrometer7031.cpp
         drivers/raman/B7BPRaman.cpp

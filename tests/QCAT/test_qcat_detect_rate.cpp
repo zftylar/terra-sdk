@@ -3,6 +3,7 @@
  */
 #include "terra/terra.h"
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <iomanip>
@@ -96,9 +97,17 @@ class QCATSpectrometerFrameRateTest
         {
             status = terra_get_integration_time(handle_, &actual);
         }
-        if (status == TERRA_OK && actual != INTEGRATION_MS)
+        if (status == TERRA_OK)
         {
-            return TERRA_ERR_INVALID_RESPONSE;
+            double ratio = 0;
+            status = terra_spectrometer_get_integration_ratio(handle_, &ratio);
+            std::cout << std::setprecision(17) << "requested_integration_ms=" << INTEGRATION_MS
+                      << " actual_integration_ms=" << actual << " ticks_per_ms=" << ratio << std::endl;
+            if (status == TERRA_OK && (!std::isfinite(actual) || !std::isfinite(ratio) || ratio <= 0
+                || std::fabs(actual - INTEGRATION_MS) > 0.5 / ratio + 1e-12))
+            {
+                return TERRA_ERR_INVALID_RESPONSE;
+            }
         }
         if (status == TERRA_OK)
         {

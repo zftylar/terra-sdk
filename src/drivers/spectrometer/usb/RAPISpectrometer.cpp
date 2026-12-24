@@ -153,6 +153,29 @@ terra_status_t RAPISpectrometer::initializeDevice()
         return status;
     }
 
+    needsCcdReset_ = false;
+    std::string fpgaVersion;
+    status = getFpgaVersion(fpgaVersion);
+    unsigned int major = 0;
+    unsigned int minor = 0;
+    unsigned int patch = 0;
+    char firstDot = 0;
+    char secondDot = 0;
+    // 固件版本可能带 BLADV 等前缀，从首个数字开始解析三段版本号。
+    const size_t versionStart = fpgaVersion.find_first_of("0123456789");
+    std::istringstream version(versionStart == std::string::npos ? std::string() : fpgaVersion.substr(versionStart));
+    if (status == TERRA_OK && (version >> major >> firstDot >> minor >> secondDot >> patch)
+        && firstDot == '.' && secondDot == '.')
+    {
+        needsCcdReset_ = major < 2 || (major == 2 && (minor < 1 || (minor == 1 && patch == 0)));
+        logging::info("RAPISpectrometer", "FPGA=" + fpgaVersion + ", needsCcdReset_=" +  (needsCcdReset_ ? "true" : "false"));
+    }
+    else
+    {
+        logging::warn("RAPISpectrometer", "Cannot determine CCD reset requirement: FPGA=" + fpgaVersion
+                      + ", status=" + std::to_string(status));
+    }
+
     std::string firmwareVersion;
     status = getFirmwareVersion(firmwareVersion);
     if (status != TERRA_OK)
@@ -361,12 +384,69 @@ terra_status_t RAPISpectrometer::getFpgaVersion(std::string &ver)
     return TERRA_OK;
 }
 
+terra_status_t RAPISpectrometer::resetCcdState()
+{
+    if (!needsCcdReset_ || triggerMode_ != 0)
+    {
+        return TERRA_OK;
+    }
+    if (!opened_ || closing_)
+    {
+        return TERRA_ERR_DEVICE_CLOSED;
+    }
+    const uint32_t ticks = static_cast<uint32_t>(std::max(1.0, std::ceil(profile_->minIntegrationTimeMs * profile_->integrationRatio)));
+    std::vector<uint8_t> request = SpectrometerCmd::cmd_set_integration_time;
+    request.push_back(static_cast<uint8_t>(ticks >> 24));
+    request.push_back(static_cast<uint8_t>(ticks >> 16));
+    request.push_back(static_cast<uint8_t>(ticks >> 8));
+    request.push_back(static_cast<uint8_t>(ticks));
+    // 与旧 C# SDK 一致，仅发送 5 字节积分命令，仍由 USB 传输层执行 E0 校验。
+    terra_status_t status = transport_->write(request);
+    if (status != TERRA_OK)
+    {
+        return status;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const double timeoutMs = std::max(10.0, profile_->minIntegrationTimeMs * 3.0);
+    // 与旧 SDK 一样，在发起下一次就绪查询前检查复位等待期限。
+    while (opened_ && !closing_
+           && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() < timeoutMs)
+    {
+        bool ready = false;
+        status = isSpectrumReady(ready);
+        if (status != TERRA_OK)
+        {
+            return status;
+        }
+        if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() > timeoutMs)
+        {
+            return TERRA_ERR_TIMEOUT;
+        }
+        if (ready)
+        {
+            return TERRA_OK;
+        }
+        if (stopRequested_)
+        {
+            return TERRA_ERR_DEVICE_CLOSED;
+        }
+        std::this_thread::yield();
+    }
+    return !opened_ || closing_ ? TERRA_ERR_DEVICE_CLOSED : TERRA_ERR_TIMEOUT;
+}
+
 terra_status_t RAPISpectrometer::setIntegrationTime(double ms)
 {
     RAPI_DISPATCH_TO_DEVICE([this, ms]() { return setIntegrationTime(ms); });
     if (!opened_)
     {
         return TERRA_ERR_DEVICE_CLOSED;
+    }
+    const terra_status_t resetStatus = resetCcdState();
+    if (resetStatus != TERRA_OK)
+    {
+        logging::warn("RAPISpectrometer", "CCD reset failed, status=" + std::to_string(resetStatus));
+        //return resetStatus;
     }
     double integrationTime = ms;
     if (ms < profile_->minIntegrationTimeMs)
@@ -972,7 +1052,22 @@ terra_status_t RAPISpectrometer::waitForSpectrumReady()
         }
     }
 
-    const double timeoutMs = 3.0 * std::max(1.0, integrationTimeMs);
+    size_t checkCount = 0; // 统计本次获取光谱前实际执行的就绪查询次数。
+    const auto checkStart = std::chrono::steady_clock::now();
+    const double slowCheckThresholdMs = 100.0; // 短积分就绪查询的耗时日志阈值。
+    // 获取光谱前的就绪检查结束后，仅记录短积分且总耗时超过阈值的情况。
+    const auto finishCheck = [&](terra_status_t status)
+    {
+        const double elapsedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - checkStart).count();
+        if (integrationTimeMs <= 10.0 && elapsedMs > slowCheckThresholdMs)
+        {
+            logging::warn("RAPISpectrometer", "Short integration spectrum check finished: integration_ms="
+                          + std::to_string(integrationTimeMs) + ", total_check_ms=" + std::to_string(elapsedMs)
+                          + ", check_count=" + std::to_string(checkCount) + ", status=" + std::to_string(status));
+        }
+        return status;
+    };
+    const double timeoutMs = std::max(100.0, integrationTimeMs * 5.0);
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                                std::chrono::duration<double, std::milli>(timeoutMs));
@@ -980,23 +1075,28 @@ terra_status_t RAPISpectrometer::waitForSpectrumReady()
     {
         if (closing_ || stopRequested_)
         {
-            return TERRA_ERR_DEVICE_CLOSED;
+            return finishCheck(TERRA_ERR_DEVICE_CLOSED);
         }
         bool ready = false;
+        ++checkCount;
         const terra_status_t readyStatus = isSpectrumReady(ready);
         if (readyStatus != TERRA_OK && readyStatus != TERRA_ERR_INVALID_RESPONSE)
         {
-            return readyStatus;
+            return finishCheck(readyStatus);
         }
         if (readyStatus == TERRA_OK && ready)
         {
-            return TERRA_OK;
+            return finishCheck(TERRA_OK);
         }
-        if (triggerMode_ == 0 && std::chrono::steady_clock::now() >= deadline)
+        // 与旧 C# SDK 一致，短积分时不限制正式采谱的就绪轮询时长。
+        if (integrationTimeMs > 10.0 && triggerMode_ == 0 && std::chrono::steady_clock::now() >= deadline)
         {
-            return TERRA_ERR_TIMEOUT;
+            return finishCheck(TERRA_ERR_TIMEOUT);
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (integrationTimeMs > 10.0)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
     }
 }
 

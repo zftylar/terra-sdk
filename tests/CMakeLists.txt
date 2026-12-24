@@ -27,6 +27,12 @@ endif()
 
 add_executable(test_qcat_driver test_qcat_driver.cpp
     ${CMAKE_SOURCE_DIR}/src/drivers/spectrometer/network/QCATSpectrometer1402.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/spectrometer/network/QCATSpectrometer7031.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/spectrometer/network/QCATSpectrometer1201.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/spectrometer/network/QCATSpectrometer17112.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/spectrometer/network/QCATSpectrometer12601.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/spectrometer/network/QCATSpectrometer13496.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/spectrometer/network/QCATSpectrometer11620.cpp
     ${CMAKE_SOURCE_DIR}/src/core/ModelProfile.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/AlgorithmHelper.cpp
     ${CMAKE_SOURCE_DIR}/src/utils/DataConverter.cpp
@@ -39,7 +45,9 @@ set_tests_properties(qcat_driver PROPERTIES TIMEOUT 20)
 add_executable(test_qcat_factory test_qcat_factory.cpp
     ${CMAKE_SOURCE_DIR}/src/drivers/factory/QcatSpectrometerFactory.cpp
     ${CMAKE_SOURCE_DIR}/src/transports/network/TcpTransport.cpp
-    ${CMAKE_SOURCE_DIR}/src/core/ModelProfile.cpp)
+    ${CMAKE_SOURCE_DIR}/src/core/ModelProfile.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/Logger.cpp)
+target_link_libraries(test_qcat_factory PRIVATE spdlog::spdlog)
 if(WIN32)
     target_link_libraries(test_qcat_factory PRIVATE ws2_32)
 endif()
@@ -455,3 +463,14 @@ endif()
 
 include(GoogleTest)
 gtest_discover_tests(terra_tests)
+
+# QCAT TCP 连续采集实机验证，需要连接设备，不加入自动 CTest。
+add_executable(test_qcat_spectrum_streaming QCAT/test_qcat_spectrum_streaming.cpp)
+target_include_directories(test_qcat_spectrum_streaming PRIVATE ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_qcat_spectrum_streaming PRIVATE terra)
+if(WIN32)
+    add_dependencies(test_qcat_spectrum_streaming copy_terra_for_qcat_detect_rate)
+endif()
+if(MSVC)
+    target_compile_options(test_qcat_spectrum_streaming PRIVATE /utf-8)
+endif()

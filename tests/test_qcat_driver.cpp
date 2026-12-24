@@ -1,4 +1,10 @@
 #include "../src/drivers/spectrometer/network/QCATSpectrometer1402.h"
+#include "../src/drivers/spectrometer/network/QCATSpectrometer7031.h"
+#include "../src/drivers/spectrometer/network/QCATSpectrometer1201.h"
+#include "../src/drivers/spectrometer/network/QCATSpectrometer17112.h"
+#include "../src/drivers/spectrometer/network/QCATSpectrometer12601.h"
+#include "../src/drivers/spectrometer/network/QCATSpectrometer13496.h"
+#include "../src/drivers/spectrometer/network/QCATSpectrometer11620.h"
 #include "../src/utils/BadPixelCorrection.hpp"
 #include <algorithm>
 #include <cmath>
@@ -28,7 +34,9 @@ class QcatTcp : public terra::transport::ITcpTransport
     std::atomic<bool> readWaiting{false}; // 标记已经进入阻塞接收。
     std::mutex waitMutex; // 保护阻塞等待。
     std::condition_variable waitCondition; // 关闭时唤醒接收。
+    int notReadyChecks = 0; // 模拟连续多次缓存未就绪。
     int frames = 1; // 每组帧数。
+    bool inverted = false; // 模拟设备保存的光谱反转设置。
     bool badTail = false; // 注入错误帧尾。
     int reads = 0; // 09发送次数。
     std::vector<uint8_t> reply; // 待消费回复。
@@ -183,6 +191,7 @@ class QcatTcp : public terra::transport::ITcpTransport
             else if (c[1] == 0x27)
             {
                 reply[0] = 0xA0;
+                reply[1] = inverted ? 0x11 : 0;
             }
             else
             {
@@ -198,6 +207,10 @@ class QcatTcp : public terra::transport::ITcpTransport
         else if (c[0] == 0x06 && c[1] == 0x24)
         {
             ccdModel.assign(c.begin() + 2, std::find(c.begin() + 2, c.end(), 0));
+        }
+        else if (c[0] == 0x06 && c[1] == 0x27)
+        {
+            inverted = c[3] == 0x11;
         }
         else if (c[0] == 0x06 && c[1] == 0x26)
         {
@@ -241,14 +254,19 @@ class QcatTcp : public terra::transport::ITcpTransport
             }
             if (c[0] == 0x0B && c[1] == 3)
             {
-                reply[2] = 0x11;
+                reply[2] = notReadyChecks > 0 ? 0 : 0x11;
+                if (notReadyChecks > 0)
+                {
+                    --notReadyChecks;
+                }
                 reply[4] = 255; // BB不可信，SDK应忽略。
             }
         }
         else if (c[0] == 9)
         {
             ++reads;
-            const size_t bytesPerPixel = adcBits > 16 && adcBits <= 32 ? 4 : 2;
+            const int effectiveBits = adcBits == 0xFF && ccdModel == "7031" ? 18 : adcBits;
+            const size_t bytesPerPixel = effectiveBits > 16 && effectiveBits <= 32 ? 4 : 2;
             const size_t pixelBytes = static_cast<size_t>(pixelCount) * bytesPerPixel;
             const size_t frameBytes = pixelBytes + 24;
             reply.assign(static_cast<size_t>(frames) * frameBytes, 0);
@@ -311,6 +329,42 @@ class QcatTcp : public terra::transport::ITcpTransport
     }
 };
 
+// 暴露型号解码入口，在无实机条件下验证原始字节的排列和位深掩码。
+template <typename Driver>
+class DecodingDevice : public Driver
+{
+  public:
+    // 以指定型号配置创建仅用于解码的设备。
+    explicit DecodingDevice(const std::shared_ptr<terra::core::ModelProfile> &profile)
+        : Driver(profile, std::make_shared<QcatTcp>(), profile->modelName)
+    {
+    }
+
+    using Driver::decodeFrame;
+};
+
+// 校验型号默认位深下的首尾像素，覆盖批次差异和排列方向。
+template <typename Driver>
+bool verifyModelDecoding(const std::string &model, const std::string &serial, int bytesPerPixel, double first, double last)
+{
+    auto profile = std::make_shared<terra::core::ModelProfile>();
+    if (!terra::core::getQcatModelProfile(serial, model, *profile))
+    {
+        return false;
+    }
+    DecodingDevice<Driver> device(profile);
+    std::vector<uint8_t> raw(static_cast<size_t>(profile->pixelCount) * bytesPerPixel + 24, 0);
+    for (int pixel = 0; pixel < profile->pixelCount; ++pixel)
+    {
+        const size_t offset = static_cast<size_t>(pixel) * bytesPerPixel;
+        raw[offset] = static_cast<uint8_t>(pixel);
+        raw[offset + 1] = static_cast<uint8_t>(pixel >> 8);
+    }
+    std::vector<double> spectrum;
+    return device.decodeFrame(raw.data(), raw.size(), spectrum) == TERRA_OK
+        && spectrum.size() == static_cast<size_t>(profile->pixelCount) && spectrum.front() == first && spectrum.back() == last;
+}
+
 // 验证初始化、触发确认、参数边界、N帧解码及无回复后查询。
 int main()
 {
@@ -323,6 +377,11 @@ int main()
         }
     };
 #define check(condition) check((condition), __LINE__)
+    check(verifyModelDecoding<terra::driver::QCATSpectrometer17112>("17112", "QCAT360801", 2, 1148, 3));
+    check(verifyModelDecoding<terra::driver::QCATSpectrometer13496>("13496", "QCAT360801", 2, 3, 4092));
+    check(verifyModelDecoding<terra::driver::QCATSpectrometer12601>("12601", "QCAT360801", 4, 1042, 1));
+    check(verifyModelDecoding<terra::driver::QCATSpectrometer11620>("11620", "QCAT360801", 2, 3, 508));
+    check(verifyModelDecoding<terra::driver::QCATSpectrometer11620>("11620", "QCAT360500", 4, 1, 510));
     std::vector<int> correctionPoints{5, 2, 1, 2, 0, -1, 99};
     terra::utils::normalizeBadPixels(correctionPoints);
     std::vector<double> corrected{0, 100, 200, 30, 40, 500};
@@ -568,7 +627,7 @@ int main()
     auto profile1201 = std::make_shared<terra::core::ModelProfile>();
     check(terra::core::getQcatModelProfile("QCAT360801", "1201", *profile1201));
     check(profile1201->maxIntegrationTimeMs == 143165.0);
-    terra::driver::QCATSpectrometer1402 device1201(profile1201, tcp1201, "1201");
+    terra::driver::QCATSpectrometer1201 device1201(profile1201, tcp1201, "1201");
     check(device1201.open() == TERRA_OK);
     check(device1201.getSpectrum(single) == TERRA_OK && single.size() == 1080);
     check(tcp1201->reply.size() == 2184 && single.front() == 3 && single.back() == 1076);
@@ -576,6 +635,40 @@ int main()
     check(device1201.setFrameBufferNumber(2) == TERRA_OK);
     check(device1201.getSpectraInfoFromFrameBuffer(infos, true) == TERRA_OK && infos.size() == 2);
     check(tcp1201->reply.size() == 4368 && infos[1].frameIndex == 1 && infos[1].spectrum.front() == 0xC003);
+    check(device1201.setIntegrationTime(0.7) == TERRA_OK);
+    tcp1201->notReadyChecks = 80;
+    check(device1201.getSpectrum(single) == TERRA_OK && single.size() == 1080);
+    tcp1201->notReadyChecks = 100000;
+    const int readsBeforeTimeout = tcp1201->reads;
+    check(device1201.getSpectrum(single) == TERRA_ERR_TIMEOUT && tcp1201->reads == readsBeforeTimeout && device1201.isOpen());
+    tcp1201->notReadyChecks = 0;
+    check(device1201.getSpectrum(single) == TERRA_OK && single.size() == 1080);
     check(device1201.close() == TERRA_OK);
+    auto tcp7031 = std::make_shared<QcatTcp>();
+    tcp7031->ccdModel = "7031";
+    tcp7031->pixelCount = 1044;
+    tcp7031->parameters[0x25] = "300K";
+    tcp7031->adcBits = 0xFF;
+    auto profile7031 = std::make_shared<terra::core::ModelProfile>();
+    check(terra::core::getQcatModelProfile("QCAT360801", "7031", *profile7031));
+    terra::driver::QCATSpectrometer7031 device7031(profile7031, tcp7031, "7031");
+    check(device7031.open() == TERRA_OK);
+    check(device7031.setIntegrationTime(10) == TERRA_OK && tcp7031->integrationTicks == 3000);
+    // Flash 位深未配置时使用型号默认的 18 位，核对每两个像素交换及高位掩码。
+    check(device7031.getSpectrum(single) == TERRA_OK && single.size() == 1044);
+    check(tcp7031->reply.size() == 4200 && single.front() == 0x1C001 && single.back() == 0x1C412);
+    check(device7031.setSpectrumInversion(true) == TERRA_OK);
+    check(device7031.getSpectrum(single) == TERRA_OK && single.front() == 0x1C412 && single.back() == 0x1C001);
+    check(device7031.setCCDAdcBits(16) == TERRA_OK);
+    check(device7031.getSpectrum(single) == TERRA_OK);
+    check(single.front() == 0xC003 && single.back() == 0xC410);
+    check(tcp7031->reply.size() == 2112);
+    check(device7031.setSpectrumInversion(false) == TERRA_OK);
+    check(device7031.getSpectrum(single) == TERRA_OK && single.front() == 0xC410 && single.back() == 0xC003);
+    check(device7031.setCCDAdcBits(18) == TERRA_OK);
+    check(device7031.setFrameBufferNumber(2) == TERRA_OK);
+    check(device7031.getSpectraInfoFromFrameBuffer(infos, true) == TERRA_OK && infos.size() == 2);
+    check(tcp7031->reply.size() == 8400 && infos[1].frameIndex == 1 && infos[1].spectrum.size() == 1044);
+    check(device7031.close() == TERRA_OK);
     std::cout << "QCAT driver tests passed\n";
 }

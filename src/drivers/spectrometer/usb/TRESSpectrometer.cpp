@@ -888,7 +888,7 @@ terra_status_t TRESSpectrometer::waitForSpectrumReady()
         }
     }
 
-    const double timeoutMs = 3.0 * std::max(1.0, integrationTimeMs_);
+    const double timeoutMs = 3.0 * std::max(100.0, integrationTimeMs_);
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                                std::chrono::duration<double, std::milli>(timeoutMs));

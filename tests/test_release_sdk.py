@@ -23,6 +23,13 @@ class FlavorSdkSelectionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.select_version('1.0.6', '1.0.6', True)
 
+    def test_wrapper_version_policy(self):
+        for requested, expected in ((None, '--auto-upgrade-version'), ('1.0.6', '--no-auto-upgrade-version')):
+            with self.subTest(requested=requested):
+                command = release.wrapper_command(Path('wrapper'), Path('sdk.zip'), Path('notes.md'), requested)
+                self.assertEqual(command[-1], expected)
+                self.assertEqual(command[command.index('--sdk-archive') + 1], Path('sdk.zip'))
+
     def test_output_backup(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'sdk.zip'

@@ -387,7 +387,10 @@ terra_status_t UsbTransport::bulkRead(uint8_t endpoint, std::vector<uint8_t> &bu
 
 terra_status_t UsbTransport::controlTransfer(uint8_t bRequest, std::vector<uint8_t> &response, int timeout_ms)
 {
+    // 分离互斥锁等待与 USB 控制传输耗时，仅记录超过 10 ms 的慢调用。
+    const auto timingStart = std::chrono::steady_clock::now();
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    const auto timingLocked = std::chrono::steady_clock::now();
     if (!handle_ || !is_open_)
     {
         logging::error("USBTransport", "controlTransfer: device not open");
@@ -395,7 +398,17 @@ terra_status_t UsbTransport::controlTransfer(uint8_t bRequest, std::vector<uint8
     }
 
     unsigned int tout = (timeout_ms > 0) ? static_cast<unsigned>(timeout_ms) : default_timeout_ms_;
-    return control_transfer_impl(handle_, bRequest, response, tout);
+    const auto timingStatus = control_transfer_impl(handle_, bRequest, response, tout);
+    const auto timingEnd = std::chrono::steady_clock::now();
+    const double lockMs = std::chrono::duration<double, std::milli>(timingLocked - timingStart).count();
+    const double transferMs = std::chrono::duration<double, std::milli>(timingEnd - timingLocked).count();
+    if (lockMs + transferMs > 10.0)
+    {
+        logging::warn("USBTiming", "control request=" + std::to_string(static_cast<unsigned>(bRequest))
+                      + ", lock_ms=" + std::to_string(lockMs) + ", transfer_ms=" + std::to_string(transferMs)
+                      + ", status=" + std::to_string(timingStatus));
+    }
+    return timingStatus;
 }
 
 void UsbTransport::getSerialNumber(std::string &sn)

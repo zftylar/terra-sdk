@@ -17,8 +17,22 @@ python -X utf8 .\cmake\ReleaseSdk.py --notes "填写本版行为变化及兼容�
 可用 `--version` 指定 SDK 版本，修复测试问题后重发同一版本：
 
 ```powershell
-python -X utf8 .\cmake\ReleaseSdk.py --version 1.0.6 --notes "修复后重发"
-python -X utf8 .\cmake\ReleaseSdk.py --version 1.0.6 --check
+# 自动递增版本，不构建 Flavor
+python cmake/ReleaseSdk.py
+
+# 指定版本，不构建 Flavor
+python cmake/ReleaseSdk.py --version 1.0.8
+
+# 指定版本，同时构建 Flavor
+python cmake/ReleaseSdk.py --version 1.0.8 --build-flavor
+```
+
+
+
+若只编译并打包，不发布，在工程根目录执行：
+
+```
+cmake --build build --target package_sdk
 ```
 
 不传 `--version` 时仍默认递增补丁号。指定版本时同步更新 CMake 和版本头文件的主、次、补丁版本；以低于目标版本的最近 Windows ZIP 为 API 基线。已有目标 ZIP、Flavor 和 wrapper 发布目录会改名为带时间戳的备份，保留旧内容。该参数不能与 `--resume-sdk` 同用；wrapper 有未完成发布时仍须先恢复。API 变化仍需按提示使用 `--allow-api-changes`。

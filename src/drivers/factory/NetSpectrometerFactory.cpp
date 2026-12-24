@@ -1,6 +1,12 @@
 #include "NetSpectrometerFactory.h"
 #include "QcatSpectrometerFactory.h"
 #include "../spectrometer/network/QCATSpectrometer1402.h"
+#include "../spectrometer/network/QCATSpectrometer7031.h"
+#include "../spectrometer/network/QCATSpectrometer1201.h"
+#include "../spectrometer/network/QCATSpectrometer17112.h"
+#include "../spectrometer/network/QCATSpectrometer12601.h"
+#include "../spectrometer/network/QCATSpectrometer13496.h"
+#include "../spectrometer/network/QCATSpectrometer11620.h"
 #include "../../core/ModelProfile.h"
 #include "../../transports/network/UdpTransport.h"
 #include "../cmd/cmd_spectrometer.h"
@@ -65,7 +71,39 @@ terra_status_t NetSpectrometerFactory::createTcp(const terra_net_param_t &parame
     {
         return status;
     }
+    if (profile.modelName == "QCAT-1201")
+    {
+        device.reset(new QCATSpectrometer1201(std::make_shared<core::ModelProfile>(profile), tcp, profile.modelName));
+    }
+    else
+    if (profile.modelName == "QCAT-17112")
+    {
+        device.reset(new QCATSpectrometer17112(std::make_shared<core::ModelProfile>(profile), tcp, profile.modelName));
+    }
+    else
+    if (profile.modelName == "QCAT-12601")
+    {
+        device.reset(new QCATSpectrometer12601(std::make_shared<core::ModelProfile>(profile), tcp, profile.modelName));
+    }
+    else
+    if (profile.modelName == "QCAT-13496")
+    {
+        device.reset(new QCATSpectrometer13496(std::make_shared<core::ModelProfile>(profile), tcp, profile.modelName));
+    }
+    else
+    if (profile.modelName == "QCAT-11620")
+    {
+        device.reset(new QCATSpectrometer11620(std::make_shared<core::ModelProfile>(profile), tcp, profile.modelName));
+    }
+    else
+    if (profile.modelName == "QCAT-7031")
+    {
+        device.reset(new QCATSpectrometer7031(std::make_shared<core::ModelProfile>(profile), tcp, profile.modelName));
+    }
+    else
+    {
     device.reset(new QCATSpectrometer1402(std::make_shared<core::ModelProfile>(profile), tcp, profile.modelName));
+    }
     return TERRA_OK;
 }
 
