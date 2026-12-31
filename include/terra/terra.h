@@ -597,6 +597,36 @@ TERRA_API terra_status_t terra_set_laser_power_calibration(terra_handle_t handle
 TERRA_API terra_status_t terra_get_laser_power_calibration(terra_handle_t handle, int32_t *coeffs, int *n);
 
 /**
+ * @brief 设置激光器功率校正的定标功率锚点。
+ *
+ * 仅支持独立激光器句柄。四个值须先格式化为 4 位十进制零填充字符串再下发，设备无返回。
+ *
+ * @param handle [in] 激光器句柄。
+ * @param anchors [in] 四个取值 1 至 9999 且严格递增的定标功率锚点，单位毫瓦。
+ * @param n [in] 锚点数量，必须为 4。
+ * @return TERRA_OK 表示成功；非激光器句柄返回 TERRA_ERR_NOT_SUPPORTED。
+ */
+TERRA_API terra_status_t terra_set_laser_power_calibration_anchors(
+    terra_handle_t handle,
+    const int32_t *anchors,
+    int n);
+
+/**
+ * @brief 获取激光器功率校正的定标功率锚点。
+ *
+ * 仅支持独立激光器句柄。设备返回 16 字节 ASCII，格式为 WWWWXXXXYYYYZZZZ。
+ *
+ * @param handle [in] 激光器句柄。
+ * @param anchors [out] 接收定标功率锚点的数组，单位毫瓦。
+ * @param n [in,out] 输入数组容量，返回实际元素数。
+ * @return TERRA_OK 表示成功；非激光器句柄返回 TERRA_ERR_NOT_SUPPORTED。
+ */
+TERRA_API terra_status_t terra_get_laser_power_calibration_anchors(
+    terra_handle_t handle,
+    int32_t *anchors,
+    int *n);
+
+/**
  * @brief 设置狭缝描述。
  *
  * @param handle [in] 光谱仪句柄。
@@ -943,14 +973,73 @@ TERRA_API terra_status_t terra_get_wavelengths(terra_handle_t handle, double *bu
 TERRA_API terra_status_t terra_get_wavenumbers(terra_handle_t handle, double *buf, int *length);
 
 /**
+ * @brief
+ * 设置背景副本和扣背景开关，NULL与0仅切换开关；设置积分时间保留原背景和处理开关。
+ * @param handle 设备句柄。
+ * @param spectrum 未经软件处理的背景数据，可为NULL。
+ * @param length 背景长度；NULL时必须为0。
+ * @param enabled 0关闭、1开启。
+ * @return 接口执行状态。
+ */
+TERRA_API terra_status_t terra_spectrum_set_background(terra_handle_t handle, const double *spectrum, int length, int enabled);
+
+/**
+ * @brief
+ * 设置非线性校正开关，采集前要求扣背景已开启。
+ * @param handle 设备句柄。
+ * @param enabled 0关闭、1开启，默认关闭。
+ * @return 接口执行状态。
+ */
+TERRA_API terra_status_t terra_spectrum_set_nonlinear_enabled(terra_handle_t handle, int enabled);
+
+/**
+ * @brief
+ * 设置暗电流校正开关。
+ * @param handle 设备句柄。
+ * @param enabled 0关闭、1开启，默认关闭。
+ * @return 接口执行状态。
+ */
+TERRA_API terra_status_t terra_spectrum_set_dark_current_enabled(terra_handle_t handle, int enabled);
+
+/**
+ * @brief
+ * 设置杂散光校正开关，要求扣背景已开启，不依赖非线性。
+ * @param handle 设备句柄。
+ * @param enabled 0关闭、1开启，默认关闭。
+ * @return 接口执行状态。
+ */
+TERRA_API terra_status_t terra_spectrum_set_stray_light_enabled(terra_handle_t handle, int enabled);
+
+/**
+ * @brief
+ * 通过06 31写入杂散光点，数据为四位ASCII，索引从1开始。
+ * @param handle 设备句柄。
+ * @param points 1至9999的点位数组。
+ * @param count 0至4，0清除。
+ * @return 接口执行状态。
+ */
+TERRA_API terra_status_t terra_calib_set_stray_light_points(terra_handle_t handle, const int *points, int count);
+
+/**
+ * @brief
+ * 通过05 31读取杂散光点。
+ * @param handle 设备句柄。
+ * @param points 输出数组。
+ * @param count 输入容量，输出实际数量；容量不足返回参数错误。
+ * @return 接口执行状态。
+ */
+TERRA_API terra_status_t terra_calib_get_stray_light_points(terra_handle_t handle, int *points, int *count);
+
+/**
  * @brief 获取一次普通光谱。
  *
  * @param handle [in] 光谱仪句柄。
  * @param buf [out] double 数组。
  * @param length [in,out] 输入容量，返回实际像素数。
+ * @param processing_info 输出处理信息，可为NULL；多帧接口容量至少为输入帧数。
  * @return TERRA_ERR_STREAM_ACTIVE 表示连续采集正在运行。
  */
-TERRA_API terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length);
+TERRA_API terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info);
 
 /**
  * @brief 获取新积分产生的光谱。
@@ -958,10 +1047,11 @@ TERRA_API terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, 
  * @param handle [in] 光谱仪句柄。
  * @param buf [out] double 数组。
  * @param length [in,out] 输入容量，返回实际像素数。
+ * @param processing_info 输出处理信息，可为NULL；多帧接口容量至少为输入帧数。
  * @return TERRA_OK 表示成功。
  * @note 本接口会清空旧缓存并重新积分。
  */
-TERRA_API terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length);
+TERRA_API terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info);
 
 /**
  * @brief 读取当前设备可读的光谱帧集合。
@@ -971,9 +1061,11 @@ TERRA_API terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double 
  * @param frame_count [in,out] 输入最大帧数，返回实际帧数。
  * @param pixels [out] 每帧像素数。
  * @param auto_check [in] 非 0 时先等待缓存完成。
+ * @param processing_info 输出处理信息，可为NULL；多帧接口容量至少为输入帧数。
  * @return TERRA_OK 表示成功；设备不支持该操作时返回 TERRA_ERR_NOT_SUPPORTED。
  */
-TERRA_API terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check);
+TERRA_API terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check,
+                                            terra_spectrum_processing_info_t *processing_info);
 
 /**
  * @brief 从设备帧缓存读取光谱数据及每帧信息。
@@ -984,11 +1076,12 @@ TERRA_API terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t hand
  * @param frame_count [in,out] 输入 spectra 和 frame_infos 的帧容量，输出实际读取帧数。
  * @param pixels [out] 每帧像素数。
  * @param auto_check [in] 非 0 时先等待缓存完成。
+ * @param processing_info 输出处理信息，可为NULL；多帧接口容量至少为输入帧数。
  * @return TERRA_OK 表示成功；不支持帧缓存时返回 TERRA_ERR_NOT_SUPPORTED。
  */
 TERRA_API terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t handle, double *spectra,
                                                                     terra_spectrum_frame_info_t *frame_infos,
-                                                                    int *frame_count, int *pixels, int auto_check);
+                                                                    int *frame_count, int *pixels, int auto_check, terra_spectrum_processing_info_t *processing_info);
 
 /**
  * @brief 启动连续采谱。
@@ -1085,6 +1178,26 @@ TERRA_API terra_status_t terra_laser_set_emission_on(terra_handle_t handle);
  * @return TERRA_OK 表示成功。
  */
 TERRA_API terra_status_t terra_laser_set_emission_off(terra_handle_t handle);
+
+/**
+ * @brief 开启激光快门。
+ *
+ * 对应命令 03 00 22，设备无返回数据。
+ *
+ * @param handle [in] 激光器句柄。
+ * @return TERRA_OK 表示成功。
+ */
+TERRA_API terra_status_t terra_laser_set_shutter_on(terra_handle_t handle);
+
+/**
+ * @brief 关闭激光快门。
+ *
+ * 对应命令 03 00 23，设备无返回数据。
+ *
+ * @param handle [in] 激光器句柄。
+ * @return TERRA_OK 表示成功。
+ */
+TERRA_API terra_status_t terra_laser_set_shutter_off(terra_handle_t handle);
 
 /**
  * @brief 设置激光输出功率。

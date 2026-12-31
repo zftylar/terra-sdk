@@ -1,9 +1,100 @@
 #include "LogicalDevice.h"
+#include "../utils/Logger.h"
 #include "../drivers/interfaces/ISpectrometer.hpp"
 #include "../utils/BadPixelCorrection.hpp"
 
 namespace terra::core
 {
+terra_status_t LogicalDevice::prepareProcessing(SpectrumProcessor::Snapshot &snapshot, terra_spectrum_processing_info_t &info)
+{
+    snapshot = processing.snapshot();
+    info = {};
+    info.requested_flags = snapshot.flags;
+    if (!snapshot.flags)
+    {
+        return TERRA_OK;
+    }
+    const terra_status_t status = executeOperation([&](driver::IDevice &device)
+    {
+        auto *spectrometer = dynamic_cast<driver::ISpectrometer *>(&device);
+        if (!spectrometer)
+        {
+            return TERRA_ERR_NOT_SUPPORTED;
+        }
+        int pixels = 0;
+        terra_status_t result = spectrometer->getPixelCount(pixels);
+        if (result != TERRA_OK)
+        {
+            return result;
+        }
+        if (snapshot.flags & TERRA_PROCESS_BACKGROUND)
+        {
+            result = spectrometer->getSpectrumInversion(snapshot.inverted);
+            if (result != TERRA_OK)
+            {
+                return result;
+            }
+        }
+        const terra_status_t dependency = SpectrumProcessor::validate(snapshot, pixels, info);
+        if (dependency == TERRA_ERR_BACKGROUND_REQUIRED || dependency == TERRA_ERR_BACKGROUND_MISMATCH
+            || dependency == TERRA_ERR_PROCESSING_DEPENDENCY)
+        {
+            return dependency;
+        }
+        if (snapshot.flags & TERRA_PROCESS_NONLINEAR)
+        {
+            result = spectrometer->getNonlinearCalibrationCoefficient(snapshot.nonlinear);
+            if (result != TERRA_OK)
+            {
+                info.failed_stage = TERRA_PROCESS_NONLINEAR;
+                return result;
+            }
+        }
+        if (snapshot.flags & TERRA_PROCESS_STRAY_LIGHT)
+        {
+            result = spectrometer->getStrayLightPoints(snapshot.strayPoints);
+            if (result != TERRA_OK)
+            {
+                info.failed_stage = TERRA_PROCESS_STRAY_LIGHT;
+                return result;
+            }
+        }
+        if (snapshot.flags & TERRA_PROCESS_DARK_CURRENT)
+        {
+            result = device.getSerialNumber(snapshot.serial);
+            if (result != TERRA_OK)
+            {
+                info.failed_stage = TERRA_PROCESS_DARK_CURRENT;
+                return result;
+            }
+        }
+        return SpectrumProcessor::validate(snapshot, pixels, info);
+    });
+    if (status != TERRA_OK)
+    {
+        info.processing_status = status;
+        logging::warn("SpectrumProcessor", "Configuration invalid: stage=" + std::to_string(info.failed_stage)
+                      + ", status=" + std::to_string(status));
+    }
+    return status;
+}
+
+void LogicalDevice::processSpectrum(const SpectrumProcessor::Snapshot &snapshot, std::vector<double> &spectrum,
+                                    terra_spectrum_processing_info_t &info) const
+{
+    // 回调帧也检查实际长度，防止设备响应长度与配置不一致造成越界。
+    if (SpectrumProcessor::validate(snapshot, static_cast<int>(spectrum.size()), info) == TERRA_OK)
+    {
+        SpectrumProcessor::process(snapshot, spectrum, info);
+    }
+    if (info.processing_status != TERRA_OK)
+    {
+        logging::warn("SpectrumProcessor", "Processing failed: stage=" + std::to_string(info.failed_stage)
+                      + ", status=" + std::to_string(info.processing_status)
+                      + ", applied=" + std::to_string(info.applied_flags));
+    }
+}
+
 void LogicalDevice::prepareBadPixelCorrection()
 {
     {

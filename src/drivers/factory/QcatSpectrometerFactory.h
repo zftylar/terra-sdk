@@ -18,18 +18,20 @@ class QcatSpectrometerFactory
      * @param parameter 远端地址、端口及可选本机地址。
      * @param transport 输出已打开的TCP连接，失败时清空。
      * @param profile 输出QCAT配置，失败时清空。
+     * @param factoryMode 工厂模式允许参数未配置设备连接，参数有效时可采集光谱。
      * @return 连接或协议状态码。
      */
     static terra_status_t prepare(const terra_net_param_t &parameter, std::shared_ptr<transport::ITcpTransport> &transport,
-                                  core::ModelProfile &profile);
+                                  core::ModelProfile &profile, bool factoryMode = false);
 
     /**
      * 使用指定传输查询身份，便于驱动工厂复用和模拟测试。
      * @param transport 由调用方提供的专用TCP传输；失败时关闭。
      * @param profile 输出QCAT配置，失败时清空。
+     * @param factoryMode 工厂模式允许参数未配置设备连接，参数有效时可采集光谱。
      * @return 连接或协议状态码。
      */
-    static terra_status_t probe(const std::shared_ptr<transport::ITcpTransport> &transport, core::ModelProfile &profile);
+    static terra_status_t probe(const std::shared_ptr<transport::ITcpTransport> &transport, core::ModelProfile &profile, bool factoryMode = false);
 };
 }
 }

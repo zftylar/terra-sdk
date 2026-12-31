@@ -18,7 +18,7 @@ namespace terra
 {
 namespace driver
 {
-/* G11620探测器的QCAM网口光谱仪独立实现。 */
+/* G11620、G14237-512WA探测器的QCAM网口光谱仪独立实现。 */
 class QCAMSpectrometer11620 : public IBufferedSpectrometer, public IDeviceOperationExecutor
 {
   public:
@@ -113,6 +113,10 @@ class QCAMSpectrometer11620 : public IBufferedSpectrometer, public IDeviceOperat
     terra_status_t setLaserPowerCalibrationCoefficient(const std::vector<int> &coeffs) override;
     terra_status_t getYAxisCalibrationCoefficient(std::vector<double> &coeffs) override;
     terra_status_t setYAxisCalibrationCoefficient(const std::vector<double> &coeffs) override;
+    // 读取设备保存的杂散光点位，使用05 31命令。
+    terra_status_t getStrayLightPoints(std::vector<int> &points) override;
+    // 写入最多四个一起始杂散光点位，使用06 31命令。
+    terra_status_t setStrayLightPoints(const std::vector<int> &points) override;
     terra_status_t getBadPixels(std::vector<int> &pixels) override;
     terra_status_t setBadPixels(const std::vector<int> &pixels) override;
     terra_status_t setCcdTecEnable(const bool &enabled) override;

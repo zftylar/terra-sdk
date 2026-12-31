@@ -4,6 +4,7 @@
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/spdlog.h>
 
+#include <chrono>
 #include <iomanip>
 #include <memory>
 #include <mutex>
@@ -161,6 +162,21 @@ void warn(const std::string &source, const std::string &message)
 void error(const std::string &source, const std::string &message)
 {
     writeLog(spdlog::level::err, source, message);
+}
+
+void spectrumReadDebug(const std::string &source, const std::string &serialNumber, int firstFrame, int frameCount)
+{
+    std::lock_guard<std::mutex> lock(gLoggerMutex);
+    if (!gLogger || !gLogger->should_log(spdlog::level::debug))
+    {
+        return;
+    }
+    // 在设备调用线程采集时间，避免把异步日志线程落盘时间误认为命令发送时间。
+    const auto timestamp = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    gLogger->debug("[{}] Spectrum read request: command=09, serial={}, timestamp_us={}, start_frame={}, frame_count={}",
+                   source, serialNumber, timestamp, firstFrame, frameCount);
+    gLogger->flush();
 }
 
 void hexdump(const std::string &title, const std::vector<uint8_t> &data)

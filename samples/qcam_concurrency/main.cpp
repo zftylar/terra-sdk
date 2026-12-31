@@ -278,12 +278,12 @@ class QcamConcurrencyTest
     }
 
     /** 饱和测试不处理光谱，只用于保持采集线程运行。 */
-    static void onSaturationSpectrum(terra_handle_t, const double *, int32_t, void *)
+    static void onSaturationSpectrum(terra_handle_t, const double *, int32_t, const terra_spectrum_processing_info_t *, void *)
     {
     }
 
     /** 阻塞一次回调，验证外部停止会等待该回调执行结束。 */
-    static void onBlockingSpectrum(terra_handle_t, const double *, int32_t, void *userData)
+    static void onBlockingSpectrum(terra_handle_t, const double *, int32_t, const terra_spectrum_processing_info_t *, void *userData)
     {
         QcamConcurrencyTest *test = static_cast<QcamConcurrencyTest *>(userData);
         ++test->stopCallbackCount_;
@@ -295,7 +295,7 @@ class QcamConcurrencyTest
     }
 
     /** 在用户回调内部请求停止连续采集。 */
-    static void onSelfStoppingSpectrum(terra_handle_t handle, const double *, int32_t, void *userData)
+    static void onSelfStoppingSpectrum(terra_handle_t handle, const double *, int32_t, const terra_spectrum_processing_info_t *, void *userData)
     {
         QcamConcurrencyTest *test = static_cast<QcamConcurrencyTest *>(userData);
         ++test->stopCallbackCount_;
@@ -328,7 +328,7 @@ class QcamConcurrencyTest
         }
         std::vector<double> concurrentSpectrum(static_cast<size_t>(pixelCount_));
         int spectrumLength = pixelCount_;
-        const terra_status_t spectrumStatus = terra_get_spectrum(handle_, concurrentSpectrum.data(), &spectrumLength);
+        const terra_status_t spectrumStatus = terra_get_spectrum(handle_, concurrentSpectrum.data(), &spectrumLength, nullptr);
         if (spectrumStatus != TERRA_ERR_STREAM_ACTIVE)
         {
             printResult("连续采集中拒绝单次采谱", 1, TERRA_ERR_INTERNAL, "actual=" + std::to_string(spectrumStatus));
@@ -413,7 +413,7 @@ class QcamConcurrencyTest
     }
 
     /** 在光谱回调内验证关闭请求不会导致线程自等待。 */
-    static void onCloseTestSpectrum(terra_handle_t handle, const double *, int32_t, void *userData)
+    static void onCloseTestSpectrum(terra_handle_t handle, const double *, int32_t, const terra_spectrum_processing_info_t *, void *userData)
     {
         QcamConcurrencyTest *test = static_cast<QcamConcurrencyTest *>(userData);
         test->callbackCloseStatus_ = terra_close_device(handle);
@@ -511,7 +511,7 @@ class QcamConcurrencyTest
         {
             std::vector<double> spectrum(static_cast<size_t>(pixelCount_));
             int length = pixelCount_;
-            terra_status_t status = terra_get_spectrum(handle_, spectrum.data(), &length);
+            terra_status_t status = terra_get_spectrum(handle_, spectrum.data(), &length, nullptr);
             if (status == TERRA_OK && length != pixelCount_)
             {
                 status = TERRA_ERR_INVALID_RESPONSE;

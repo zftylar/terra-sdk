@@ -82,11 +82,11 @@ terra_status_t queryIdentity(transport::ITcpTransport &tcp, uint8_t subcommand, 
     }
     header.insert(header.end(), tail.begin(), tail.end());
     value.assign(header.begin(), std::find(header.begin(), header.end(), 0));
-    return value.empty() ? TERRA_ERR_INVALID_RESPONSE : TERRA_OK;
+    return TERRA_OK;
 }
 }
 
-terra_status_t QcatSpectrometerFactory::probe(const std::shared_ptr<transport::ITcpTransport> &tcp, core::ModelProfile &profile)
+terra_status_t QcatSpectrometerFactory::probe(const std::shared_ptr<transport::ITcpTransport> &tcp, core::ModelProfile &profile, bool factoryMode)
 {
     profile = core::ModelProfile();
     if (!tcp)
@@ -101,6 +101,33 @@ terra_status_t QcatSpectrometerFactory::probe(const std::shared_ptr<transport::I
     {
         stage = "query_serial_05_00";
         status = queryIdentity(*tcp, 0x00, serial);
+    }
+    // 空白身份只在工厂模式下用于参数配置；不把通信错误当作未写入参数。
+    if (factoryMode && status == TERRA_ERR_NOT_SUPPORTED)
+    {
+        status = TERRA_OK;
+        serial.clear();
+    }
+    if (factoryMode && status == TERRA_OK)
+    {
+        std::string ccd;
+        const terra_status_t ccdStatus = queryIdentity(*tcp, 0x24, ccd);
+        if (!tcp->isOpen() || (ccdStatus != TERRA_OK && ccdStatus != TERRA_ERR_NOT_SUPPORTED
+            && ccdStatus != TERRA_ERR_INVALID_RESPONSE))
+        {
+            tcp->close();
+            return ccdStatus == TERRA_OK ? TERRA_ERR_DEVICE_CLOSED : ccdStatus;
+        }
+        // 临时前缀仅用于配置表匹配，设备实际序列号保持原值。
+        if (!core::getQcatModelProfile("QCAT", ccd, profile))
+        {
+            // 未配置型号时使用基础 QCAT 布局尝试采集，实际数据不匹配由采集流程报告。
+            core::getQcatModelProfile("QCAT", "1402", profile);
+            logging::warn("QcatSpectrometerFactory", "Factory CCD unknown, using QCAT-1402 acquisition defaults");
+        }
+        profile.serialNumber = serial;
+        profile.factoryConnection = true;
+        return TERRA_OK;
     }
     if (status == TERRA_OK && serial.compare(0, 4, "QCAT") != 0)
     {
@@ -141,7 +168,7 @@ terra_status_t QcatSpectrometerFactory::probe(const std::shared_ptr<transport::I
 }
 
 terra_status_t QcatSpectrometerFactory::prepare(const terra_net_param_t &parameter,
-                                              std::shared_ptr<transport::ITcpTransport> &tcp, core::ModelProfile &profile)
+                                              std::shared_ptr<transport::ITcpTransport> &tcp, core::ModelProfile &profile, bool factoryMode)
 {
     tcp.reset();
     profile = core::ModelProfile();
@@ -152,7 +179,7 @@ terra_status_t QcatSpectrometerFactory::prepare(const terra_net_param_t &paramet
     }
     std::shared_ptr<transport::ITcpTransport> candidate(
         new transport::TcpTransport(parameter.remote_ip, parameter.remote_port, parameter.local_ip));
-    const terra_status_t status = probe(candidate, profile);
+    const terra_status_t status = probe(candidate, profile, factoryMode);
     if (status != TERRA_OK)
     {
         logging::warn("QcatSpectrometerFactory", "Prepare failed: remote=" + std::string(parameter.remote_ip) + ':'

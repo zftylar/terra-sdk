@@ -31,7 +31,7 @@ void record(const char *operation, int iteration, terra_status_t status)
 }
 
 // 接收光谱回调，仅统计次数。
-void onSpectrum(terra_handle_t, const double *, int32_t length, void *context)
+void onSpectrum(terra_handle_t, const double *, int32_t length, const terra_spectrum_processing_info_t *, void *context)
 {
     if (length > 0)
     {
@@ -76,7 +76,7 @@ int main()
             {
                 std::vector<double> pixels(static_cast<size_t>(info.pixel_count));
                 int length = info.pixel_count;
-                terra_status_t result = terra_get_spectrum(handle, pixels.data(), &length);
+                terra_status_t result = terra_get_spectrum(handle, pixels.data(), &length, nullptr);
                 if (result == TERRA_OK && length != info.pixel_count)
                 {
                     result = TERRA_ERR_INVALID_RESPONSE;
@@ -90,7 +90,7 @@ int main()
             {
                 std::vector<double> pixels(static_cast<size_t>(info.pixel_count));
                 int length = info.pixel_count;
-                terra_status_t result = terra_get_spectrum(handle, pixels.data(), &length);
+                terra_status_t result = terra_get_spectrum(handle, pixels.data(), &length, nullptr);
                 if (result == TERRA_OK && length != info.pixel_count)
                 {
                     result = TERRA_ERR_INVALID_RESPONSE;
@@ -147,7 +147,7 @@ int main()
             record("接收连续采集回调", 1, callbacks > 0 ? TERRA_OK : TERRA_ERR_TIMEOUT);
             std::vector<double> pixels(static_cast<size_t>(info.pixel_count));
             int length = info.pixel_count;
-            const terra_status_t conflict = terra_get_spectrum(handle, pixels.data(), &length);
+            const terra_status_t conflict = terra_get_spectrum(handle, pixels.data(), &length, nullptr);
             record("连续采集期间拒绝单次采谱", 1, conflict == TERRA_ERR_STREAM_ACTIVE ? TERRA_OK : TERRA_ERR_INVALID_RESPONSE);
             terra_spectrum_stream_status_t stream{};
             const terra_status_t streamStatus = terra_get_spectrum_stream_status(handle, &stream);

@@ -49,7 +49,7 @@ bool copyIp(char *destination, size_t capacity, const char *source)
 terra_status_t getSspectrum(terra_handle_t handle, std::vector<double> &spectrum)
 {
     int length = static_cast<int>(spectrum.size());
-    const terra_status_t status = terra_get_spectrum(handle, spectrum.data(), &length);
+    const terra_status_t status = terra_get_spectrum(handle, spectrum.data(), &length, nullptr);
     if (status == TERRA_OK)
     {
         spectrum.resize(static_cast<size_t>(length));

@@ -99,10 +99,19 @@ int main()
         tcp->ccd = "CCD" + keyword + "-M";
         check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_OK);
         check(profile.modelName == "QCAT-" + keyword);
+        check(QcatSpectrometerFactory::probe(tcp, profile, true) == TERRA_OK);
+        check(profile.factoryConnection && profile.modelName == "QCAT-" + keyword && profile.pixelCount > 0);
     }
     tcp->ccd = "unknown";
     check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_ERR_NOT_SUPPORTED);
     check(!tcp->isOpen() && profile.modelName.empty());
+    tcp->serial.clear();
+    check(QcatSpectrometerFactory::probe(tcp, profile, true) == TERRA_OK);
+    check(profile.factoryConnection && profile.serialNumber.empty() && tcp->isOpen());
+    check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_ERR_NOT_SUPPORTED);
+    tcp->serial = "QCAT360801";
+    tcp->ccd.clear();
+    check(QcatSpectrometerFactory::probe(tcp, profile, true) == TERRA_OK && profile.factoryConnection);
     tcp->serial = "QCAM360801";
     check(QcatSpectrometerFactory::probe(tcp, profile) == TERRA_ERR_NOT_SUPPORTED);
     tcp->serial = "QCAT123456789012";

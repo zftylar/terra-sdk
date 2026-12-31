@@ -1,3 +1,4 @@
+#include "../../utils/StrayLightPoints.h"
 #include "B7BPRaman.h"
 #include "../spectrometer/usb/UsbMotherboardPowerInitializer.h"
 #include "../../utils/AlgorithmHelper.h"
@@ -1145,6 +1146,7 @@ terra_status_t B7BPRaman::readSpectrumFrames(int frameCount, std::vector<std::ve
 
     const int frameBytes = profile_->pixelCount * 2;
     const int expectedBytes = frameBytes * frameCount;
+    logging::spectrumReadDebug("B7BPRaman", profile_->serialNumber, 0, frameCount);
     const auto writeStatus = transport_->write(SpectrometerCmd::cmd_read_spectrum, 0);
     if (writeStatus != TERRA_OK)
     {
@@ -1513,22 +1515,24 @@ terra_status_t B7BPRaman::setWavelengthCalicoeffByGroup(int groupId, const std::
 
 terra_status_t B7BPRaman::getNonlinearCalibrationCoefficient(std::vector<double> &coeffs)
 {
-    if (!opened_)
+    std::vector<double> values;
+    terra_status_t status = opened_ ? TERRA_OK : TERRA_ERR_DEVICE_CLOSED;
+    if (status == TERRA_OK)
     {
-        return TERRA_ERR_DEVICE_CLOSED;
-    }
-    auto reqs = SpectrometerCmd::cmd_get_nonlinear_calibration_coefficient;
-    for (const auto &req : reqs)
-    {
-        std::vector<uint8_t> resp;
-        auto st = transport_->transfer(req, resp, RESP_DATA_LENGTH);
-        if (st != TERRA_OK)
+        const std::vector<std::vector<uint8_t>> &reqs = SpectrometerCmd::cmd_get_nonlinear_calibration_coefficient;
+        for (const auto &req : reqs)
         {
-            return st;
+            std::vector<uint8_t> resp;
+            status = transport_->transfer(req, resp, RESP_DATA_LENGTH);
+            if (status != TERRA_OK)
+            {
+                break;
+            }
+            const std::string text(resp.begin(), resp.end());
+            values.push_back(Terra::stringToDouble(text));
         }
-        std::string coeff = std::string(resp.begin(), resp.end());
-        coeffs.push_back(Terra::stringToDouble(coeff));
     }
+    applyNonlinearCoefficients("B7BPRaman", status, values, coeffs);
     return TERRA_OK;
 }
 
@@ -1613,6 +1617,41 @@ terra_status_t B7BPRaman::setRamanShiftCalibrationCoefficient(const std::vector<
         }
     }
     return TERRA_OK;
+}
+
+
+terra_status_t B7BPRaman::getStrayLightPoints(std::vector<int> &points)
+{
+
+    if (!opened_)
+    {
+        return TERRA_ERR_DEVICE_CLOSED;
+    }
+    std::vector<uint8_t> request(18, 0);
+    request[0] = 0x05;
+    request[1] = 0x31;
+    std::vector<uint8_t> raw;
+    const terra_status_t status = transferUsbCommand(request, raw, 16);
+    const std::string response(raw.begin(), raw.end());
+    return status == TERRA_OK ? utils::decodeStrayLightPoints(response, points) : status;
+}
+
+terra_status_t B7BPRaman::setStrayLightPoints(const std::vector<int> &points)
+{
+
+    if (!opened_)
+    {
+        return TERRA_ERR_DEVICE_CLOSED;
+    }
+    std::string text;
+    const terra_status_t status = utils::encodeStrayLightPoints(points, text);
+    if (status != TERRA_OK)
+    {
+        return status;
+    }
+    std::vector<uint8_t> request{0x06, 0x31};
+    request.insert(request.end(), text.begin(), text.end());
+    return writeUsbCommand(request);
 }
 
 terra_status_t B7BPRaman::getBadPixels(std::vector<int> &pixels)

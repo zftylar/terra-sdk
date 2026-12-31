@@ -43,7 +43,7 @@ struct StreamingCallbackContext
 };
 
 /** 统计并校验SDK传递的连续光谱回调。 */
-void onSpectrum(terra_handle_t handle, const double *spectrum, int32_t length, void *userData)
+void onSpectrum(terra_handle_t handle, const double *spectrum, int32_t length, const terra_spectrum_processing_info_t *, void *userData)
 {
     (void)handle;
     StreamingCallbackContext *context = static_cast<StreamingCallbackContext *>(userData);
@@ -110,7 +110,7 @@ int main()
 
     std::vector<double> spectrum(static_cast<size_t>(info.pixel_count));
     int spectrumLength = info.pixel_count;
-    status = terra_get_spectrum(handles[0], spectrum.data(), &spectrumLength);
+    status = terra_get_spectrum(handles[0], spectrum.data(), &spectrumLength, nullptr);
     if (status != TERRA_OK || spectrumLength != info.pixel_count)
     {
         std::cerr << "单帧采集失败，状态码=" << status << "，实际像素数=" << spectrumLength << std::endl;

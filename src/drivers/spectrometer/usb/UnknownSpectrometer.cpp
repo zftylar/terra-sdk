@@ -622,6 +622,7 @@ terra_status_t UnknownSpectrometer::getSpectrum(std::vector<double> &spectrum)
                 return readyStatus;
             }
         }
+        logging::spectrumReadDebug("UnknownSpectrometer", profile_->serialNumber, 0, 1);
         const terra_status_t writeStatus = transport_->write(SpectrometerCmd::cmd_read_spectrum, 0);
         if (writeStatus != TERRA_OK)
         {
@@ -1066,31 +1067,33 @@ terra_status_t UnknownSpectrometer::setWavelengthCalicoeffByGroup(int groupId, c
 terra_status_t UnknownSpectrometer::getNonlinearCalibrationCoefficient(std::vector<double> &coeffs)
 {
     USB_DISPATCH_TO_DEVICE([this, &coeffs]() { return getNonlinearCalibrationCoefficient(coeffs); });
-    if (!opened_)
+    std::vector<double> values;
+    terra_status_t status = opened_ ? TERRA_OK : TERRA_ERR_DEVICE_CLOSED;
+    if (status == TERRA_OK)
     {
-        return TERRA_ERR_DEVICE_CLOSED;
+        for (const std::vector<uint8_t> &request : SpectrometerCmd::cmd_get_nonlinear_calibration_coefficient)
+        {
+            std::vector<uint8_t> response;
+            status = transport_->transfer(request, response, RESPONSE_DATA_LENGTH);
+            if (status != TERRA_OK)
+            {
+                values.clear();
+                break;
+            }
+            const std::vector<uint8_t>::const_iterator end = std::find(response.cbegin(), response.cend(), 0);
+            try
+            {
+                values.push_back(std::stod(std::string(response.cbegin(), end)));
+            }
+            catch (...)
+            {
+                values.clear();
+                status = TERRA_ERR_INVALID_RESPONSE;
+                break;
+            }
+        }
     }
-    coeffs.clear();
-    for (const std::vector<uint8_t> &request : SpectrometerCmd::cmd_get_nonlinear_calibration_coefficient)
-    {
-        std::vector<uint8_t> response;
-        const terra_status_t status = transport_->transfer(request, response, RESPONSE_DATA_LENGTH);
-        if (status != TERRA_OK)
-        {
-            coeffs.clear();
-            return status;
-        }
-        const std::vector<uint8_t>::const_iterator end = std::find(response.cbegin(), response.cend(), 0);
-        try
-        {
-            coeffs.push_back(std::stod(std::string(response.cbegin(), end)));
-        }
-        catch (...)
-        {
-            coeffs.clear();
-            return TERRA_ERR_INVALID_RESPONSE;
-        }
-    }
+    applyNonlinearCoefficients("UnknownSpectrometer", status, values, coeffs);
     return TERRA_OK;
 }
 

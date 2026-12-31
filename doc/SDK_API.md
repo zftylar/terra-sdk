@@ -1,4 +1,4 @@
-# Terra SDK 1.1.3 C API 接口文档
+# Terra SDK 1.1.5 C API 接口文档
 
 本文档依据 `include/terra/terra.h`、`terra_types.h`、`terra_status.h` 和 `terra_version.h` 生成。
 
@@ -703,6 +703,38 @@ TERRA_API terra_status_t terra_get_laser_power_calibration(terra_handle_t handle
 - 参数 `n`：[in,out] 输入容量，返回实际元素数。
 - 返回：TERRA_OK 表示成功。
 
+#### `terra_set_laser_power_calibration_anchors`
+
+```c
+TERRA_API terra_status_t terra_set_laser_power_calibration_anchors(
+    terra_handle_t handle,
+    const int32_t *anchors,
+    int n);
+```
+
+设置激光器功率校正的定标功率锚点。
+仅支持独立激光器句柄。四个值须先格式化为 4 位十进制零填充字符串再下发，设备无返回。
+- 参数 `handle`：[in] 激光器句柄。
+- 参数 `anchors`：[in] 四个取值 1 至 9999 且严格递增的定标功率锚点，单位毫瓦。
+- 参数 `n`：[in] 锚点数量，必须为 4。
+- 返回：TERRA_OK 表示成功；非激光器句柄返回 TERRA_ERR_NOT_SUPPORTED。
+
+#### `terra_get_laser_power_calibration_anchors`
+
+```c
+TERRA_API terra_status_t terra_get_laser_power_calibration_anchors(
+    terra_handle_t handle,
+    int32_t *anchors,
+    int *n);
+```
+
+获取激光器功率校正的定标功率锚点。
+仅支持独立激光器句柄。设备返回 16 字节 ASCII，格式为 WWWWXXXXYYYYZZZZ。
+- 参数 `handle`：[in] 激光器句柄。
+- 参数 `anchors`：[out] 接收定标功率锚点的数组，单位毫瓦。
+- 参数 `n`：[in,out] 输入数组容量，返回实际元素数。
+- 返回：TERRA_OK 表示成功；非激光器句柄返回 TERRA_ERR_NOT_SUPPORTED。
+
 #### `terra_spectrometer_set_slit`
 
 ```c
@@ -1108,35 +1140,114 @@ TERRA_API terra_status_t terra_get_wavenumbers(terra_handle_t handle, double *bu
 - 参数 `length`：[in,out] 输入容量，返回实际元素数。
 - 返回：TERRA_OK 表示成功。
 
+#### `terra_spectrum_set_background`
+
+```c
+TERRA_API terra_status_t terra_spectrum_set_background(terra_handle_t handle, const double *spectrum, int length, int enabled);
+```
+
+
+设置背景副本和扣背景开关，NULL与0仅切换开关；设置积分时间保留原背景和处理开关。
+- 参数 `handle`：设备句柄。
+- 参数 `spectrum`：未经软件处理的背景数据，可为NULL。
+- 参数 `length`：背景长度；NULL时必须为0。
+- 参数 `enabled`：0关闭、1开启。
+- 返回：接口执行状态。
+
+#### `terra_spectrum_set_nonlinear_enabled`
+
+```c
+TERRA_API terra_status_t terra_spectrum_set_nonlinear_enabled(terra_handle_t handle, int enabled);
+```
+
+
+设置非线性校正开关，采集前要求扣背景已开启。
+- 参数 `handle`：设备句柄。
+- 参数 `enabled`：0关闭、1开启，默认关闭。
+- 返回：接口执行状态。
+
+#### `terra_spectrum_set_dark_current_enabled`
+
+```c
+TERRA_API terra_status_t terra_spectrum_set_dark_current_enabled(terra_handle_t handle, int enabled);
+```
+
+
+设置暗电流校正开关。
+- 参数 `handle`：设备句柄。
+- 参数 `enabled`：0关闭、1开启，默认关闭。
+- 返回：接口执行状态。
+
+#### `terra_spectrum_set_stray_light_enabled`
+
+```c
+TERRA_API terra_status_t terra_spectrum_set_stray_light_enabled(terra_handle_t handle, int enabled);
+```
+
+
+设置杂散光校正开关，要求扣背景已开启，不依赖非线性。
+- 参数 `handle`：设备句柄。
+- 参数 `enabled`：0关闭、1开启，默认关闭。
+- 返回：接口执行状态。
+
+#### `terra_calib_set_stray_light_points`
+
+```c
+TERRA_API terra_status_t terra_calib_set_stray_light_points(terra_handle_t handle, const int *points, int count);
+```
+
+
+通过06 31写入杂散光点，数据为四位ASCII，索引从1开始。
+- 参数 `handle`：设备句柄。
+- 参数 `points`：1至9999的点位数组。
+- 参数 `count`：0至4，0清除。
+- 返回：接口执行状态。
+
+#### `terra_calib_get_stray_light_points`
+
+```c
+TERRA_API terra_status_t terra_calib_get_stray_light_points(terra_handle_t handle, int *points, int *count);
+```
+
+
+通过05 31读取杂散光点。
+- 参数 `handle`：设备句柄。
+- 参数 `points`：输出数组。
+- 参数 `count`：输入容量，输出实际数量；容量不足返回参数错误。
+- 返回：接口执行状态。
+
 #### `terra_get_spectrum`
 
 ```c
-TERRA_API terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length);
+TERRA_API terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info);
 ```
 
 获取一次普通光谱。
 - 参数 `handle`：[in] 光谱仪句柄。
 - 参数 `buf`：[out] double 数组。
 - 参数 `length`：[in,out] 输入容量，返回实际像素数。
+- 参数 `processing_info`：输出处理信息，可为NULL；多帧接口容量至少为输入帧数。
 - 返回：TERRA_ERR_STREAM_ACTIVE 表示连续采集正在运行。
 
 #### `terra_get_fresh_spectrum`
 
 ```c
-TERRA_API terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length);
+TERRA_API terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info);
 ```
 
 获取新积分产生的光谱。
 - 参数 `handle`：[in] 光谱仪句柄。
 - 参数 `buf`：[out] double 数组。
 - 参数 `length`：[in,out] 输入容量，返回实际像素数。
+- 参数 `processing_info`：输出处理信息，可为NULL；多帧接口容量至少为输入帧数。
 - 返回：TERRA_OK 表示成功。
 - 注意：本接口会清空旧缓存并重新积分。
 
 #### `terra_get_spectra_from_frame_buffer`
 
 ```c
-TERRA_API terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check);
+TERRA_API terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check,
+                                            terra_spectrum_processing_info_t *processing_info);
 ```
 
 读取当前设备可读的光谱帧集合。
@@ -1145,6 +1256,7 @@ TERRA_API terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t hand
 - 参数 `frame_count`：[in,out] 输入最大帧数，返回实际帧数。
 - 参数 `pixels`：[out] 每帧像素数。
 - 参数 `auto_check`：[in] 非 0 时先等待缓存完成。
+- 参数 `processing_info`：输出处理信息，可为NULL；多帧接口容量至少为输入帧数。
 - 返回：TERRA_OK 表示成功；设备不支持该操作时返回 TERRA_ERR_NOT_SUPPORTED。
 
 #### `terra_get_spectra_info_from_frame_buffer`
@@ -1152,7 +1264,7 @@ TERRA_API terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t hand
 ```c
 TERRA_API terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t handle, double *spectra,
                                                                     terra_spectrum_frame_info_t *frame_infos,
-                                                                    int *frame_count, int *pixels, int auto_check);
+                                                                    int *frame_count, int *pixels, int auto_check, terra_spectrum_processing_info_t *processing_info);
 ```
 
 从设备帧缓存读取光谱数据及每帧信息。
@@ -1162,6 +1274,7 @@ TERRA_API terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t
 - 参数 `frame_count`：[in,out] 输入 spectra 和 frame_infos 的帧容量，输出实际读取帧数。
 - 参数 `pixels`：[out] 每帧像素数。
 - 参数 `auto_check`：[in] 非 0 时先等待缓存完成。
+- 参数 `processing_info`：输出处理信息，可为NULL；多帧接口容量至少为输入帧数。
 - 返回：TERRA_OK 表示成功；不支持帧缓存时返回 TERRA_ERR_NOT_SUPPORTED。
 
 #### `terra_start_spectrum_streaming`
@@ -1268,6 +1381,28 @@ TERRA_API terra_status_t terra_laser_set_emission_off(terra_handle_t handle);
 ```
 
 停止激光发射。
+- 参数 `handle`：[in] 激光器句柄。
+- 返回：TERRA_OK 表示成功。
+
+#### `terra_laser_set_shutter_on`
+
+```c
+TERRA_API terra_status_t terra_laser_set_shutter_on(terra_handle_t handle);
+```
+
+开启激光快门。
+对应命令 03 00 22，设备无返回数据。
+- 参数 `handle`：[in] 激光器句柄。
+- 返回：TERRA_OK 表示成功。
+
+#### `terra_laser_set_shutter_off`
+
+```c
+TERRA_API terra_status_t terra_laser_set_shutter_off(terra_handle_t handle);
+```
+
+关闭激光快门。
+对应命令 03 00 23，设备无返回数据。
 - 参数 `handle`：[in] 激光器句柄。
 - 返回：TERRA_OK 表示成功。
 
@@ -1774,7 +1909,63 @@ TERRA_API terra_status_t terra_calib_set_acn_correction(terra_handle_t handle, c
 
 ## API 变更列表
 
-### 1.1.3（2026-12-24，相对 1.1.2）
+### 1.1.5（2026-12-31，相对 1.1.3）
+
+- 新增：`terra_calib_get_stray_light_points`。
+- 新增：`terra_calib_set_stray_light_points`。
+- 签名变更：`terra_get_fresh_spectrum`。
+  - 旧：`terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length)`
+  - 新：`terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info)`
+- 新增：`terra_get_laser_power_calibration_anchors`。
+- 签名变更：`terra_get_spectra_from_frame_buffer`。
+  - 旧：`terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check)`
+  - 新：`terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check, terra_spectrum_processing_info_t *processing_info)`
+- 签名变更：`terra_get_spectra_info_from_frame_buffer`。
+  - 旧：`terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t handle, double *spectra, terra_spectrum_frame_info_t *frame_infos, int *frame_count, int *pixels, int auto_check)`
+  - 新：`terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t handle, double *spectra, terra_spectrum_frame_info_t *frame_infos, int *frame_count, int *pixels, int auto_check, terra_spectrum_processing_info_t *processing_info)`
+- 签名变更：`terra_get_spectrum`。
+  - 旧：`terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length)`
+  - 新：`terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info)`
+- 新增：`terra_laser_set_shutter_off`。
+- 新增：`terra_laser_set_shutter_on`。
+- 新增：`terra_set_laser_power_calibration_anchors`。
+- 新增：`terra_spectrum_set_background`。
+- 新增：`terra_spectrum_set_dark_current_enabled`。
+- 新增：`terra_spectrum_set_nonlinear_enabled`。
+- 新增：`terra_spectrum_set_stray_light_enabled`。
+- 公共类型或状态定义变更：`terra_types.h`、`terra_status.h`；请人工核对兼容性。
+- 版本标识：`1.1.3` → `1.1.5`。
+- 行为变化及兼容性：未自动判定，发布前请人工核对。
+
+### 1.1.4（2026-12-31，相对 1.1.3）
+
+- 新增：`terra_calib_get_stray_light_points`。
+- 新增：`terra_calib_set_stray_light_points`。
+- 签名变更：`terra_get_fresh_spectrum`。
+  - 旧：`terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length)`
+  - 新：`terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info)`
+- 新增：`terra_get_laser_power_calibration_anchors`。
+- 签名变更：`terra_get_spectra_from_frame_buffer`。
+  - 旧：`terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check)`
+  - 新：`terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check, terra_spectrum_processing_info_t *processing_info)`
+- 签名变更：`terra_get_spectra_info_from_frame_buffer`。
+  - 旧：`terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t handle, double *spectra, terra_spectrum_frame_info_t *frame_infos, int *frame_count, int *pixels, int auto_check)`
+  - 新：`terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t handle, double *spectra, terra_spectrum_frame_info_t *frame_infos, int *frame_count, int *pixels, int auto_check, terra_spectrum_processing_info_t *processing_info)`
+- 签名变更：`terra_get_spectrum`。
+  - 旧：`terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length)`
+  - 新：`terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info)`
+- 新增：`terra_laser_set_shutter_off`。
+- 新增：`terra_laser_set_shutter_on`。
+- 新增：`terra_set_laser_power_calibration_anchors`。
+- 新增：`terra_spectrum_set_background`。
+- 新增：`terra_spectrum_set_dark_current_enabled`。
+- 新增：`terra_spectrum_set_nonlinear_enabled`。
+- 新增：`terra_spectrum_set_stray_light_enabled`。
+- 公共类型或状态定义变更：`terra_types.h`、`terra_status.h`；请人工核对兼容性。
+- 版本标识：`1.1.3` → `1.1.4`。
+- 行为变化及兼容性：未自动判定，发布前请人工核对。
+
+### 1.1.3（2026-12-30，相对 1.1.2）
 
 - 公共接口声明、类型和状态定义未检测到变化。
 - 版本标识：`1.1.2` → `1.1.3`。

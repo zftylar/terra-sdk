@@ -41,7 +41,7 @@ struct ThroughputResult
 terra_status_t getSpectrum(terra_handle_t handle, std::vector<double> &spectrum)
 {
     int length = static_cast<int>(spectrum.size());
-    const auto status = terra_get_spectrum(handle, spectrum.data(), &length);
+    const auto status = terra_get_spectrum(handle, spectrum.data(), &length, nullptr);
     if (status == TERRA_OK)
     {
         spectrum.resize(static_cast<size_t>(length));

@@ -474,3 +474,29 @@ endif()
 if(MSVC)
     target_compile_options(test_qcat_spectrum_streaming PRIVATE /utf-8)
 endif()
+
+# 软件校正纯算法与点位协议测试，无需实机。
+add_executable(test_spectrum_processing test_spectrum_processing.cpp)
+target_include_directories(test_spectrum_processing PRIVATE ${CMAKE_SOURCE_DIR}/src)
+if(MSVC)
+    target_compile_options(test_spectrum_processing PRIVATE /utf-8 /UNDEBUG)
+else()
+    target_compile_options(test_spectrum_processing PRIVATE -UNDEBUG)
+endif()
+add_test(NAME spectrum_processing COMMAND test_spectrum_processing)
+
+# 公共采集入口端到端模拟，复用通用驱动只为提供完整接口。
+add_executable(test_spectrum_processing_api test_spectrum_processing_api.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/LogicalDevice.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils/Logger.cpp)
+target_include_directories(test_spectrum_processing_api PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_spectrum_processing_api PRIVATE terra spdlog::spdlog)
+if(MSVC)
+    target_compile_options(test_spectrum_processing_api PRIVATE /utf-8 /UNDEBUG)
+else()
+    target_compile_options(test_spectrum_processing_api PRIVATE -UNDEBUG)
+endif()
+add_test(NAME spectrum_processing_api COMMAND test_spectrum_processing_api)
+if(WIN32)
+    add_dependencies(test_spectrum_processing_api copy_terra_for_detect_rate)
+endif()

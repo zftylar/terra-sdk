@@ -140,6 +140,17 @@ int main()
             }
             std::cout << std::endl;
         }
+
+        // 老设备可能不支持锚点命令，仅打印结果；写入锚点属标定数据，实机测试不做。
+        int32_t anchors[4]{};
+        int anchorCount = 4;
+        const terra_status_t anchorStatus = terra_get_laser_power_calibration_anchors(handle, anchors, &anchorCount);
+        std::cout << "  power_calibration_anchors status=" << anchorStatus << ", values=";
+        for (int index = 0; index < anchorCount; ++index)
+        {
+            std::cout << (index == 0 ? "" : ",") << anchors[index];
+        }
+        std::cout << std::endl;
     }
 
     if (handle != TERRA_INVALID_HANDLE)

@@ -3,10 +3,84 @@
 本文件记录 Terra SDK 的发布版本、用户可见变更、兼容性影响和验证范围。构建与开发流程见
 `doc/SDK_DEVELOPMENT.md`，C API 详细说明见 `doc/SDK_API.md`。
 
+## 1.1.5
+
+- 版本：`1.1.5`
+- 发布日期：2026-12-31
+- 发布包：`TerraSDK-1.1.5-win-x64.zip`。
+- 包含 Windows x64 Release 动态库、静态库、公开头文件、文档和示例。
+- API 声明与类型变化基于上一版发布包进行比较；行为和兼容性说明以人工填写为准。
+- 验证范围、设备型号及已知限制：未自动判定，发布前请人工核对。
+
+### API 及行为变化
+
+- 新增：`terra_calib_get_stray_light_points`。
+- 新增：`terra_calib_set_stray_light_points`。
+- 签名变更：`terra_get_fresh_spectrum`。
+  - 旧：`terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length)`
+  - 新：`terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info)`
+- 新增：`terra_get_laser_power_calibration_anchors`。
+- 签名变更：`terra_get_spectra_from_frame_buffer`。
+  - 旧：`terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check)`
+  - 新：`terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check, terra_spectrum_processing_info_t *processing_info)`
+- 签名变更：`terra_get_spectra_info_from_frame_buffer`。
+  - 旧：`terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t handle, double *spectra, terra_spectrum_frame_info_t *frame_infos, int *frame_count, int *pixels, int auto_check)`
+  - 新：`terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t handle, double *spectra, terra_spectrum_frame_info_t *frame_infos, int *frame_count, int *pixels, int auto_check, terra_spectrum_processing_info_t *processing_info)`
+- 签名变更：`terra_get_spectrum`。
+  - 旧：`terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length)`
+  - 新：`terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info)`
+- 新增：`terra_laser_set_shutter_off`。
+- 新增：`terra_laser_set_shutter_on`。
+- 新增：`terra_set_laser_power_calibration_anchors`。
+- 新增：`terra_spectrum_set_background`。
+- 新增：`terra_spectrum_set_dark_current_enabled`。
+- 新增：`terra_spectrum_set_nonlinear_enabled`。
+- 新增：`terra_spectrum_set_stray_light_enabled`。
+- 公共类型或状态定义变更：`terra_types.h`、`terra_status.h`；请人工核对兼容性。
+- 版本标识：`1.1.3` → `1.1.5`。
+- 行为变化及兼容性：未自动判定，发布前请人工核对。
+
+## 1.1.4
+
+- 版本：`1.1.4`
+- 发布日期：2026-12-31
+- 发布包：`TerraSDK-1.1.4-win-x64.zip`。
+- 包含 Windows x64 Release 动态库、静态库、公开头文件、文档和示例。
+- API 声明与类型变化基于上一版发布包进行比较；行为和兼容性说明以人工填写为准。
+- 验证范围、设备型号及已知限制：未自动判定，发布前请人工核对。
+
+### API 及行为变化
+
+- 新增：`terra_calib_get_stray_light_points`。
+- 新增：`terra_calib_set_stray_light_points`。
+- 签名变更：`terra_get_fresh_spectrum`。
+  - 旧：`terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length)`
+  - 新：`terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info)`
+- 新增：`terra_get_laser_power_calibration_anchors`。
+- 签名变更：`terra_get_spectra_from_frame_buffer`。
+  - 旧：`terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check)`
+  - 新：`terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check, terra_spectrum_processing_info_t *processing_info)`
+- 签名变更：`terra_get_spectra_info_from_frame_buffer`。
+  - 旧：`terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t handle, double *spectra, terra_spectrum_frame_info_t *frame_infos, int *frame_count, int *pixels, int auto_check)`
+  - 新：`terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t handle, double *spectra, terra_spectrum_frame_info_t *frame_infos, int *frame_count, int *pixels, int auto_check, terra_spectrum_processing_info_t *processing_info)`
+- 签名变更：`terra_get_spectrum`。
+  - 旧：`terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length)`
+  - 新：`terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info)`
+- 新增：`terra_laser_set_shutter_off`。
+- 新增：`terra_laser_set_shutter_on`。
+- 新增：`terra_set_laser_power_calibration_anchors`。
+- 新增：`terra_spectrum_set_background`。
+- 新增：`terra_spectrum_set_dark_current_enabled`。
+- 新增：`terra_spectrum_set_nonlinear_enabled`。
+- 新增：`terra_spectrum_set_stray_light_enabled`。
+- 公共类型或状态定义变更：`terra_types.h`、`terra_status.h`；请人工核对兼容性。
+- 版本标识：`1.1.3` → `1.1.4`。
+- 行为变化及兼容性：未自动判定，发布前请人工核对。
+
 ## 1.1.3
 
 - 版本：`1.1.3`
-- 发布日期：2026-12-24
+- 发布日期：2026-12-30
 - 发布包：`TerraSDK-1.1.3-win-x64.zip`。
 - 包含 Windows x64 Release 动态库、静态库、公开头文件、文档和示例。
 - API 声明与类型变化基于上一版发布包进行比较；行为和兼容性说明以人工填写为准。

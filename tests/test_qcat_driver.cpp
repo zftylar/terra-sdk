@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <map>
+#include <limits>
 
 // 模拟完整TCP字节流，验证命令长度及回复消费。
 class QcatTcp : public terra::transport::ITcpTransport
@@ -40,6 +41,10 @@ class QcatTcp : public terra::transport::ITcpTransport
     bool badTail = false; // 注入错误帧尾。
     int reads = 0; // 09发送次数。
     std::vector<uint8_t> reply; // 待消费回复。
+    std::vector<uint8_t> tecStatus{1, 10, 25, 0x12, 0x34, 5, 6, 0, 1, 0x23, 1, 1, 10, 4, 0x56, 1}; // 完整TEC状态。
+    std::vector<uint8_t> lastTecCommand; // 保留最近一条TEC请求以逐字节校验。
+    int tecCommands = 0; // 统计有效TEC发送次数，验证非法温度不发送。
+    std::string strayLightPoints = "0000000000000000"; // 模拟设备保存的16字节杂散光点位。
     std::vector<uint8_t> universalData; // 模拟设备持久化的通用数据。
     std::string ccdModel = "GLR1402BSI-M"; // 模拟 Flash 中的 CCD 型号，空字符串表示尚未配置。
     uint8_t adcBits = 14; // 模拟 Flash 中的 ADC 位数。
@@ -86,12 +91,32 @@ class QcatTcp : public terra::transport::ITcpTransport
             return TERRA_ERR_INVALID_RESPONSE;
         }
         const bool universalWrite = c[0] == 0x06 && c[1] == 0xE0;
+        const bool ccdTec = c.size() >= 3 && c[0] == 0x03 && c[1] == 0 && c[2] >= 0x60 && c[2] <= 0x63;
         if (c.size() != (universalWrite ? 514u : 18u))
         {
             return TERRA_ERR_INVALID_RESPONSE;
         }
         reply.clear();
         offset = 0;
+        if (ccdTec)
+        {
+            const size_t payload = c[2] == 0x62 ? 5 : 3;
+            if (!std::all_of(c.begin() + payload, c.end(), [](uint8_t value) { return value == 0; }))
+            {
+                return TERRA_ERR_INVALID_PARAM;
+            }
+            lastTecCommand = c;
+            ++tecCommands;
+            if (c[2] == 0x63)
+            {
+                reply = tecStatus;
+            }
+            else
+            {
+                reply.assign(c.begin(), c.begin() + 16);
+            }
+            return TERRA_OK;
+        }
         if (c[0] == 0x0D)
         {
             const int payload = c[1] == 2 ? 2 : (c[1] == 1 ? 1 : 0);
@@ -188,6 +213,10 @@ class QcatTcp : public terra::transport::ITcpTransport
                     reply[0] = adcBits;
                 }
             }
+            else if (c[1] == 0x31)
+            {
+                std::copy(strayLightPoints.begin(), strayLightPoints.end(), reply.begin());
+            }
             else if (c[1] == 0x27)
             {
                 reply[0] = 0xA0;
@@ -207,6 +236,10 @@ class QcatTcp : public terra::transport::ITcpTransport
         else if (c[0] == 0x06 && c[1] == 0x24)
         {
             ccdModel.assign(c.begin() + 2, std::find(c.begin() + 2, c.end(), 0));
+        }
+        else if (c[0] == 0x06 && c[1] == 0x31)
+        {
+            strayLightPoints.assign(c.begin() + 2, c.end());
         }
         else if (c[0] == 0x06 && c[1] == 0x27)
         {
@@ -365,6 +398,38 @@ bool verifyModelDecoding(const std::string &model, const std::string &serial, in
         && spectrum.size() == static_cast<size_t>(profile->pixelCount) && spectrum.front() == first && spectrum.back() == last;
 }
 
+// 逐个实例化QCAT设备类，验证继承的CCD TEC能力以及18字节发送、16字节接收。
+template <typename Driver>
+bool verifyQcatTecCommands(const std::string &model)
+{
+    auto profile = std::make_shared<terra::core::ModelProfile>();
+    if (!terra::core::getQcatModelProfile("QCAT360801", model, *profile))
+    {
+        return false;
+    }
+    auto tcp = std::make_shared<QcatTcp>();
+    tcp->ccdModel = model;
+    Driver device(profile, tcp, model);
+    if (device.open() != TERRA_OK)
+    {
+        return false;
+    }
+    std::vector<uint8_t> state;
+    float temperature = 0;
+    const bool valid = (device.capabilities() & TERRA_CAP_CCD_TEC) != 0
+        && device.setCcdTecEnable(true) == TERRA_OK
+        && tcp->lastTecCommand == std::vector<uint8_t>({3, 0, 0x61, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+        && device.setCcdTecEnable(false) == TERRA_OK
+        && tcp->lastTecCommand == std::vector<uint8_t>({3, 0, 0x60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+        && device.setCcdTecTemperature(-10) == TERRA_OK
+        && tcp->lastTecCommand == std::vector<uint8_t>({3, 0, 0x62, 1, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+        && device.getCcdTecState(state) == TERRA_OK && state.size() == 16 && state == tcp->tecStatus
+        && tcp->lastTecCommand == std::vector<uint8_t>({3, 0, 0x63, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+        && device.getCcdTecTemperature(temperature) == TERRA_OK && std::abs(temperature + 10.25F) < 0.001F;
+    const bool closed = device.close() == TERRA_OK;
+    return valid && closed;
+}
+
 // 验证初始化、触发确认、参数边界、N帧解码及无回复后查询。
 int main()
 {
@@ -377,6 +442,13 @@ int main()
         }
     };
 #define check(condition) check((condition), __LINE__)
+    check(verifyQcatTecCommands<terra::driver::QCATSpectrometer1402>("1402"));
+    check(verifyQcatTecCommands<terra::driver::QCATSpectrometer11620>("11620"));
+    check(verifyQcatTecCommands<terra::driver::QCATSpectrometer17112>("17112"));
+    check(verifyQcatTecCommands<terra::driver::QCATSpectrometer1201>("1201"));
+    check(verifyQcatTecCommands<terra::driver::QCATSpectrometer12601>("12601"));
+    check(verifyQcatTecCommands<terra::driver::QCATSpectrometer13496>("13496"));
+    check(verifyQcatTecCommands<terra::driver::QCATSpectrometer7031>("7031"));
     check(verifyModelDecoding<terra::driver::QCATSpectrometer17112>("17112", "QCAT360801", 2, 1148, 3));
     check(verifyModelDecoding<terra::driver::QCATSpectrometer13496>("13496", "QCAT360801", 2, 3, 4092));
     check(verifyModelDecoding<terra::driver::QCATSpectrometer12601>("12601", "QCAT360801", 4, 1042, 1));
@@ -413,6 +485,12 @@ int main()
     check(device.open() == TERRA_OK);
     check(tcp->heartbeatEnable == 0x11 && tcp->heartbeatTimeout == 10);
     check(device.heartbeat() == TERRA_OK && tcp->pings == 1);
+    std::vector<int> strayPoints;
+    check(device.setStrayLightPoints({1, 501, 2112}) == TERRA_OK);
+    check(tcp->strayLightPoints == "0001050121120000");
+    check(device.getStrayLightPoints(strayPoints) == TERRA_OK && strayPoints == std::vector<int>({1, 501, 2112}));
+    check(device.setStrayLightPoints({}) == TERRA_OK);
+    check(device.getStrayLightPoints(strayPoints) == TERRA_OK && strayPoints.empty());
     check(device.setHeartbeatTimeout(4) == TERRA_ERR_INVALID_PARAM && device.setHeartbeatTimeout(65536) == TERRA_ERR_INVALID_PARAM);
     check(device.setHeartbeatTimeout(5) == TERRA_OK && tcp->heartbeatTimeout == 5);
     check(device.setHeartbeatTimeout(65535) == TERRA_OK && tcp->heartbeatTimeout == 65535);
@@ -490,11 +568,27 @@ int main()
     check(device.getNetDevicePort(port) == TERRA_OK && port == 5001);
     std::vector<uint8_t> tecState;
     float tecTemperature = 0.0F;
-    check((device.capabilities() & TERRA_CAP_CCD_TEC) == 0);
-    check(device.getCcdTecState(tecState) == TERRA_ERR_NOT_SUPPORTED);
-    check(device.getCcdTecTemperature(tecTemperature) == TERRA_ERR_NOT_SUPPORTED);
-    check(device.setCcdTecTemperature(-10) == TERRA_ERR_NOT_SUPPORTED);
-    check(device.setCcdTecEnable(false) == TERRA_ERR_NOT_SUPPORTED);
+    check((device.capabilities() & TERRA_CAP_CCD_TEC) != 0);
+    check(device.setCcdTecEnable(true) == TERRA_OK);
+    check(tcp->lastTecCommand == std::vector<uint8_t>({3, 0, 0x61, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
+    check(device.setCcdTecEnable(false) == TERRA_OK);
+    check(tcp->lastTecCommand[2] == 0x60 && tcp->lastTecCommand.size() == 18);
+    check(device.setCcdTecTemperature(-10) == TERRA_OK);
+    check(tcp->lastTecCommand == std::vector<uint8_t>({3, 0, 0x62, 1, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
+    check(device.setCcdTecTemperature(20) == TERRA_OK && tcp->lastTecCommand[3] == 0 && tcp->lastTecCommand[4] == 20);
+    check(device.setCcdTecTemperature(0) == TERRA_OK && tcp->lastTecCommand[3] == 0 && tcp->lastTecCommand[4] == 0);
+    const int tecSent = tcp->tecCommands;
+    check(device.setCcdTecTemperature(256) == TERRA_ERR_INVALID_PARAM);
+    check(device.setCcdTecTemperature((std::numeric_limits<int>::min)()) == TERRA_ERR_INVALID_PARAM);
+    check(tcp->tecCommands == tecSent);
+    check(device.getCcdTecState(tecState) == TERRA_OK && tecState == tcp->tecStatus && tecState.size() == 16);
+    check(tcp->lastTecCommand == std::vector<uint8_t>({3, 0, 0x63, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
+    check(device.getCcdTecTemperature(tecTemperature) == TERRA_OK && std::abs(tecTemperature + 10.25F) < 0.001F);
+    tcp->tecStatus[0] = 0;
+    check(device.getCcdTecTemperature(tecTemperature) == TERRA_OK && std::abs(tecTemperature - 10.25F) < 0.001F);
+    tcp->tecStatus[0] = 2;
+    check(device.getCcdTecTemperature(tecTemperature) == TERRA_ERR_INVALID_RESPONSE);
+    tcp->tecStatus[0] = 1;
     std::vector<double> unconfiguredSpectrum;
     check(device.getSpectrum(unconfiguredSpectrum) == TERRA_ERR_NOT_SUPPORTED && device.isOpen());
     check(device.setCCDModel("GLR1402BSI-M") == TERRA_OK);
@@ -537,7 +631,7 @@ int main()
     check(device.setIntegrationTime(10) == TERRA_OK);
     check(device.setIntegrationTime(12000000) == TERRA_ERR_INVALID_PARAM);
     check(device.setFrameBufferNumber(5001) == TERRA_ERR_INVALID_PARAM);
-    check(device.setCcdTecEnable(true) == TERRA_ERR_NOT_SUPPORTED);
+    check(device.setCcdTecEnable(true) == TERRA_OK);
     check(device.setWavelengthCalibrationCoefficient({1.0, 2.0, 3.0, 4.0}) == TERRA_OK);
     std::string serial;
     check(device.getSerialNumber(serial) == TERRA_OK && serial == "QCAT360801");

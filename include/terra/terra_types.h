@@ -192,7 +192,26 @@ extern "C"
     // ============================================================
     //  连续采谱回调
     // ============================================================
-    typedef void (*terra_spectrum_cb_t)(terra_handle_t handle, const double *data, int32_t length, void *user_data);
+    /** 光谱软件处理步骤位标志，同时用于失败阶段。 */
+    typedef enum terra_spectrum_processing_flag_e
+    {
+        TERRA_PROCESS_NONE = 0,
+        TERRA_PROCESS_BACKGROUND = 1,
+        TERRA_PROCESS_NONLINEAR = 2,
+        TERRA_PROCESS_DARK_CURRENT = 4,
+        TERRA_PROCESS_STRAY_LIGHT = 8
+    } terra_spectrum_processing_flag_t;
+
+    /** 每帧处理结果；采集成功但算法失败时返回最后成功阶段的数据。 */
+    typedef struct
+    {
+        uint32_t requested_flags; // 请求执行的处理。
+        uint32_t applied_flags; // 已成功提交的处理。
+        int32_t failed_stage; // 失败阶段，使用处理位标志，0 表示无失败。
+        int32_t processing_status; // 处理错误码，0 表示成功。
+    } terra_spectrum_processing_info_t;
+
+    typedef void (*terra_spectrum_cb_t)(terra_handle_t handle, const double *data, int32_t length, const terra_spectrum_processing_info_t *processing_info, void *user_data);
 
     /** 连续采集状态快照；统计针对最近一次成功启动的采集。 */
     typedef struct

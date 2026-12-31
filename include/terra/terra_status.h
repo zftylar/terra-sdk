@@ -29,6 +29,12 @@ extern "C"
         // 采谱错误
         TERRA_ERR_STREAM_ACTIVE = -302,
 
+        // 光谱软件处理配置错误。
+        TERRA_ERR_BACKGROUND_REQUIRED = -401,
+        TERRA_ERR_BACKGROUND_MISMATCH = -402,
+        TERRA_ERR_PROCESSING_DEPENDENCY = -403,
+        TERRA_ERR_PROCESSING_PARAMETERS = -404,
+
         // 内部错误
         TERRA_ERR_INTERNAL = -999,
     } terra_status_t;

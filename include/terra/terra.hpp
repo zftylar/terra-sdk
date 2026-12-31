@@ -282,7 +282,7 @@ class Device
     }
 
     /** Acquires one spectrum and owns the returned storage. */
-    Result<std::vector<double>> spectrum() const
+    Result<std::vector<double>> spectrum(terra_spectrum_processing_info_t *processingInfo = nullptr) const
     {
         if (pixelCount_ <= 0)
         {
@@ -299,7 +299,7 @@ class Device
         }
         std::vector<double> values(static_cast<size_t>(capacity));
         int length = capacity;
-        const auto status = terra_get_spectrum(handle_, values.data(), &length);
+        const auto status = terra_get_spectrum(handle_, values.data(), &length, processingInfo);
         if (status != TERRA_OK)
         {
             return Result<std::vector<double>>::failure(status);
@@ -418,6 +418,40 @@ class Device
 
         coefficients.resize(static_cast<size_t>(count));
         return Result<std::vector<int32_t>>::success(std::move(coefficients));
+    }
+
+    /** 设置四个激光功率标尺锚点，单位毫瓦。 */
+    Status setLaserPowerCalibrationAnchors(const std::vector<int32_t> &anchorsMw) const
+    {
+        return terra_set_laser_power_calibration_anchors(
+            handle_, anchorsMw.empty() ? nullptr : anchorsMw.data(), static_cast<int>(anchorsMw.size()));
+    }
+
+    /** 获取激光功率标尺锚点，单位毫瓦。 */
+    Result<std::vector<int32_t>> laserPowerCalibrationAnchors() const
+    {
+        std::vector<int32_t> anchors(4);
+        int count = static_cast<int>(anchors.size());
+        const auto status = terra_get_laser_power_calibration_anchors(handle_, anchors.data(), &count);
+        if (status != TERRA_OK)
+        {
+            return Result<std::vector<int32_t>>::failure(status);
+        }
+
+        anchors.resize(static_cast<size_t>(count));
+        return Result<std::vector<int32_t>>::success(std::move(anchors));
+    }
+
+    /** 开启激光快门。 */
+    Status setLaserShutterOn() const
+    {
+        return terra_laser_set_shutter_on(handle_);
+    }
+
+    /** 关闭激光快门。 */
+    Status setLaserShutterOff() const
+    {
+        return terra_laser_set_shutter_off(handle_);
     }
 
     /** Sets the spectrometer slit description. */

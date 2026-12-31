@@ -22,6 +22,7 @@ python cmake/ReleaseSdk.py
 
 # 指定版本，不构建 Flavor
 python cmake/ReleaseSdk.py --version 1.0.8
+python cmake/ReleaseSdk.py --version 1.1.4 --allow-api-changes
 
 # 指定版本，同时构建 Flavor
 python cmake/ReleaseSdk.py --version 1.0.8 --build-flavor

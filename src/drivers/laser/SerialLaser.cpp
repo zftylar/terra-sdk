@@ -1,4 +1,5 @@
 #include "SerialLaser.h"
+#include "../../utils/Logger.h"
 
 #include <algorithm>
 #include <chrono>
@@ -21,6 +22,13 @@ const int kLaserTecMaxCelsius = 60;
 const int kLaserCurrentMaxMilliampere = 1200;
 const int kLaserPwmMaxLevel = 4800;
 const int kLaserPeriodMax = 10000;
+// 功率标尺锚点的合法取值范围与个数。
+const int kLaserAnchorCount = 4;
+const int kLaserAnchorMinMilliwatt = 1;
+const int kLaserAnchorMaxMilliwatt = 9999;
+// 使用 05 15 / 06 15 锚点命令的主板固件版本，取值为 mainboardVersion() 去掉小数点后的数值。
+const int kLaserAnchorLegacyVersion810 = 810;
+const int kLaserAnchorLegacyVersion811 = 811;
 // 每个写命令发出后等待设备完成解析的时长。
 const int kCommandSettleDelayMs = 50;
 
@@ -153,7 +161,7 @@ terra_status_t SerialLaser::getFirmwareVersion(std::string &version)
 {
     return executeDeviceCommand([this, &version]() {
         std::string response;
-        const terra_status_t status = queryAscii(USBLaserCmd::cmd_get_firmware_version, response);
+        const terra_status_t status = readFirmwareVersion(response);
         if (status != TERRA_OK)
         {
             return status;
@@ -164,6 +172,7 @@ terra_status_t SerialLaser::getFirmwareVersion(std::string &version)
         }
 
         firmwareVersion_ = response;
+        updateFirmwareVersions();
         version = firmwareVersion_;
         return TERRA_OK;
     });
@@ -176,6 +185,7 @@ terra_status_t SerialLaser::setFirmwareVersion(const std::string &version)
         if (status == TERRA_OK)
         {
             firmwareVersion_ = version;
+            updateFirmwareVersions();
         }
         return status;
     });
@@ -186,17 +196,19 @@ terra_status_t SerialLaser::getExcitedWaveLength(std::string &wavelength)
     return executeDeviceCommand([this, &wavelength]() {
         std::string response;
         const terra_status_t status = queryAscii(USBLaserCmd::cmd_get_excitation_wavelength, response);
-        if (status != TERRA_OK)
+        if (status == TERRA_OK && !response.empty())
         {
-            return status;
+            excitationWavelengths_ = response;
         }
-
-        if (response.empty())
+        else if (modelProfile_ && modelProfile_->excitedWaveNumber > 0)
         {
-            return TERRA_ERR_INVALID_RESPONSE;
+            // 设备不支持读取或未保存波长时，使用型号配置的默认激发波长。
+            excitationWavelengths_ = std::to_string(modelProfile_->excitedWaveNumber);
         }
-
-        excitationWavelengths_ = response;
+        else
+        {
+            return status == TERRA_OK ? TERRA_ERR_INVALID_RESPONSE : status;
+        }
         wavelength = excitationWavelengths_;
         return TERRA_OK;
     });
@@ -279,6 +291,22 @@ terra_status_t SerialLaser::setLaserEmissionOff()
 {
     return executeDeviceCommand([this]() {
         return writeLaserCommand(USBLaserCmd::cmd_set_laser_off);
+    });
+}
+
+
+terra_status_t SerialLaser::setLaserShutterOn()
+{
+    return executeDeviceCommand([this]() {
+        return writeLaserCommand(USBLaserCmd::cmd_set_laser_shutter_on);
+    });
+}
+
+
+terra_status_t SerialLaser::setLaserShutterOff()
+{
+    return executeDeviceCommand([this]() {
+        return writeLaserCommand(USBLaserCmd::cmd_set_laser_shutter_off);
     });
 }
 
@@ -468,6 +496,54 @@ terra_status_t SerialLaser::setLaserPowerCalibrationCoefficient(const std::vecto
     });
 }
 
+
+terra_status_t SerialLaser::getLaserPowerCalibrationAnchors(std::vector<int> &anchorsMw)
+{
+    return executeDeviceCommand([this, &anchorsMw]() {
+        std::vector<int> anchors;
+        const terra_status_t status = readLaserPowerCalibrationAnchors(anchors);
+        if (status != TERRA_OK)
+        {
+            return status;
+        }
+
+        deviceAnchorsMw_ = anchors;
+        anchorsMw = anchors;
+        return TERRA_OK;
+    });
+}
+
+
+terra_status_t SerialLaser::setLaserPowerCalibrationAnchors(const std::vector<int> &anchorsMw)
+{
+    if (!isValidAnchors(anchorsMw))
+    {
+        return TERRA_ERR_INVALID_PARAM;
+    }
+
+    std::ostringstream payload;
+    payload << std::setfill('0');
+    for (const int anchor : anchorsMw)
+    {
+        payload << std::setw(4) << anchor;
+    }
+
+    const std::string value = payload.str();
+    return executeDeviceCommand([this, &anchorsMw, &value]() {
+        const std::vector<uint8_t> &command = usesLegacyAnchorCommand()
+            ? USBLaserCmd::cmd_set_laser_power_calibration_coefficient_anchor_v810
+            : USBLaserCmd::cmd_set_laser_power_calibration_coefficient_anchor;
+        const terra_status_t status = writeAscii(command, value);
+        if (status == TERRA_OK)
+        {
+            // 写入成功后同步刷新缓存，后续功率插值立即使用新锚点。
+            deviceAnchorsMw_ = anchorsMw;
+        }
+        return status;
+    });
+}
+
+
 terra_status_t SerialLaser::getLaserStatus(terra_laser_status_t &status, std::vector<uint8_t> &rawStatus) const
 {
     return executeDeviceCommand([this, &status, &rawStatus]() {
@@ -570,6 +646,49 @@ terra_status_t SerialLaser::writeAscii(const std::vector<uint8_t> &command, cons
     return writeLaserCommand(request);
 }
 
+terra_status_t SerialLaser::readFirmwareVersion(std::string &version) const
+{
+    version.clear();
+    std::vector<uint8_t> raw;
+    const terra_status_t status = transferLaserCommand(USBLaserCmd::cmd_get_firmware_version, raw);
+    const bool shortReply = status == TERRA_ERR_TIMEOUT && raw.size() == USBLaserCmd::RESP_DATA_LENGTH - 1;
+    if (status != TERRA_OK && !shortReply)
+    {
+        return status;
+    }
+    const std::string text = decodeAsciiResponse(raw);
+    if (text.empty())
+    {
+        return TERRA_ERR_INVALID_RESPONSE;
+    }
+    if (shortReply)
+    {
+        // 仅允许可打印版本文本及尾部填充，拒绝二进制内容、空回复和没有数字的错误文本。
+        bool padding = false;
+        bool hasDigit = false;
+        for (uint8_t value : raw)
+        {
+            if (value == 0 || value == '\r' || value == '\n')
+            {
+                padding = true;
+            }
+            else if (value < 0x20 || value > 0x7E || (padding && value != ' '))
+            {
+                return TERRA_ERR_INVALID_RESPONSE;
+            }
+            hasDigit = hasDigit || (value >= '0' && value <= '9');
+        }
+        if (!hasDigit)
+        {
+            return TERRA_ERR_INVALID_RESPONSE;
+        }
+        logging::warn("SerialLaser", "Accepted 15-byte firmware version reply after timeout: serial=" + serialNumber_
+                      + ", version=" + text);
+    }
+    version = text;
+    return TERRA_OK;
+}
+
 terra_status_t SerialLaser::readInitialDeviceInfo()
 {
     std::string serialNumber;
@@ -581,12 +700,13 @@ terra_status_t SerialLaser::readInitialDeviceInfo()
     updateModelProfile(serialNumber);
 
     std::string firmwareVersion;
-    status = queryAscii(USBLaserCmd::cmd_get_firmware_version, firmwareVersion);
+    status = readFirmwareVersion(firmwareVersion);
     if (status != TERRA_OK || firmwareVersion.empty())
     {
         return status == TERRA_OK ? TERRA_ERR_INVALID_RESPONSE : status;
     }
     firmwareVersion_ = firmwareVersion;
+    updateFirmwareVersions();
 
     std::string wavelength;
     status = queryAscii(USBLaserCmd::cmd_get_excitation_wavelength, wavelength);
@@ -596,7 +716,24 @@ terra_status_t SerialLaser::readInitialDeviceInfo()
     }
     else
     {
-        // 旧固件可能不支持波长读取；保持未知状态，后续调用将再次从设备查询。
+        // 设备读取失败时才使用型号默认值，TB12/TB13 的不同实际波长以设备返回为准。
+        excitationWavelengths_ = modelProfile_ && modelProfile_->excitedWaveNumber > 0
+            ? std::to_string(modelProfile_->excitedWaveNumber) : std::string();
+    }
+
+    // 读取功率标尺锚点；部分老设备不支持该命令，读取失败只告警并回退型号硬编码锚点。
+    deviceAnchorsMw_.clear();
+    std::vector<int> anchors;
+    const terra_status_t anchorStatus = readLaserPowerCalibrationAnchors(anchors);
+    if (anchorStatus == TERRA_OK)
+    {
+        deviceAnchorsMw_ = anchors;
+    }
+    else
+    {
+        logging::warn("SerialLaser", "Read power calibration anchors failed, fallback to model anchors: serial="
+                      + serialNumber_ + ", version=" + firmwareVersion_ + ", status="
+                      + std::to_string(anchorStatus));
     }
 
     return TERRA_OK;
@@ -669,6 +806,92 @@ terra_status_t SerialLaser::readLaserPowerCalibration(std::vector<int> &coeffici
     return coefficients.size() == 4 ? TERRA_OK : TERRA_ERR_INVALID_RESPONSE;
 }
 
+
+terra_status_t SerialLaser::readLaserPowerCalibrationAnchors(std::vector<int> &anchorsMw) const
+{
+    const std::vector<uint8_t> &command = usesLegacyAnchorCommand()
+        ? USBLaserCmd::cmd_get_laser_power_calibration_coefficient_anchor_v810
+        : USBLaserCmd::cmd_get_laser_power_calibration_coefficient_anchor;
+    std::vector<uint8_t> response;
+    const terra_status_t status = transferLaserCommand(command, response);
+    if (status != TERRA_OK)
+    {
+        return status;
+    }
+    // 锚点回复固定为 16 字节 ASCII，不接受固件版本查询那种 15 字节短回复。
+    if (response.size() != static_cast<size_t>(USBLaserCmd::RESP_DATA_LENGTH))
+    {
+        return TERRA_ERR_INVALID_RESPONSE;
+    }
+
+    const std::string text(response.begin(), response.end());
+    std::vector<int> anchors;
+    for (size_t offset = 0; offset < text.size(); offset += 4)
+    {
+        int value = 0;
+        if (!parseInteger(text.substr(offset, 4), value))
+        {
+            return TERRA_ERR_INVALID_RESPONSE;
+        }
+        anchors.push_back(value);
+    }
+    if (!isValidAnchors(anchors))
+    {
+        return TERRA_ERR_INVALID_RESPONSE;
+    }
+
+    anchorsMw = anchors;
+    return TERRA_OK;
+}
+
+
+bool SerialLaser::isValidAnchors(const std::vector<int> &anchorsMw)
+{
+    if (anchorsMw.size() != static_cast<size_t>(kLaserAnchorCount))
+    {
+        return false;
+    }
+    for (size_t index = 0; index < anchorsMw.size(); ++index)
+    {
+        if (anchorsMw[index] < kLaserAnchorMinMilliwatt || anchorsMw[index] > kLaserAnchorMaxMilliwatt)
+        {
+            return false;
+        }
+        if (index > 0 && anchorsMw[index] <= anchorsMw[index - 1])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+
+bool SerialLaser::usesLegacyAnchorCommand() const
+{
+    return usbVersion_ == kLaserAnchorLegacyVersion810 || usbVersion_ == kLaserAnchorLegacyVersion811;
+}
+
+
+void SerialLaser::updateFirmwareVersions()
+{
+    // 固件格式为 "PCB-USB"；缺少 "-" 时按单段处理，两段取同一个值。
+    const size_t separator = firmwareVersion_.find('-');
+    const std::string pcbText = separator == std::string::npos ? firmwareVersion_ : firmwareVersion_.substr(0, separator);
+    const std::string usbText = separator == std::string::npos ? firmwareVersion_ : firmwareVersion_.substr(separator + 1);
+    pcbVersion_ = parseVersionSegment(pcbText);
+    usbVersion_ = parseVersionSegment(usbText);
+}
+
+
+int SerialLaser::parseVersionSegment(const std::string &text)
+{
+    std::string digits(text);
+    digits.erase(std::remove(digits.begin(), digits.end(), '.'), digits.end());
+    int version = 0;
+    return parseInteger(digits, version) ? version : 0;
+}
+
+
 void SerialLaser::updateModelProfile(const std::string &serialNumber)
 {
     if (serialNumber_ == serialNumber && modelProfile_)
@@ -691,8 +914,20 @@ int SerialLaser::calculateCalibratedPowerLevel(int power, const std::vector<int>
     }
 
     const int maximumPower = modelProfile_->maxLaserPower;
-    const double x[4] = {maximumPower <= 100 ? 20.0 : 5.0, maximumPower <= 100 ? 40.0 : 100.0,
-                         maximumPower <= 100 ? 70.0 : 300.0, maximumPower <= 100 ? 100.0 : 500.0};
+    const double lowPowerAnchors[4] = {2.0, 7.0, 15.0, 20.0}; // TB65 的功率校正锚点，单位 mW。
+    const double standardAnchors[4] = {20.0, 40.0, 70.0, 100.0}; // 100 mW 型号的功率校正锚点。
+    const double highPowerAnchors[4] = {5.0, 100.0, 300.0, 500.0}; // 500 mW 型号的功率校正锚点。
+    const double *fallbackAnchors = modelProfile_->modelName == "TB65" ? lowPowerAnchors
+        : (maximumPower <= 100 ? standardAnchors : highPowerAnchors);
+
+    // 设备上报的功率标尺锚点优先，未读到或不合法时回退到型号声明的硬编码锚点。
+    double anchors[4] = {};
+    const bool useDeviceAnchors = isValidAnchors(deviceAnchorsMw_);
+    for (size_t index = 0; index < 4; ++index)
+    {
+        anchors[index] = useDeviceAnchors ? static_cast<double>(deviceAnchorsMw_[index]) : fallbackAnchors[index];
+    }
+    const double *x = anchors;
     double augmented[4][5]{};
     for (int row = 0; row < 4; ++row)
     {

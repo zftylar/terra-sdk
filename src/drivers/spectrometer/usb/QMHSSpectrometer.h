@@ -159,6 +159,10 @@ class TERRA_API QMHSSpectrometer : public IBufferedSpectrometer, public IDeviceO
     terra_status_t setRamanShiftGap(int gap) override;
 
     // 获取坏像素位置。
+    // 读取设备保存的杂散光点位，使用05 31命令。
+    terra_status_t getStrayLightPoints(std::vector<int> &points) override;
+    // 写入最多四个一起始杂散光点位，使用06 31命令。
+    terra_status_t setStrayLightPoints(const std::vector<int> &points) override;
     terra_status_t getBadPixels(std::vector<int> &pixels) override;
     // 设置坏像素位置。
     terra_status_t setBadPixels(const std::vector<int> &pixels) override;

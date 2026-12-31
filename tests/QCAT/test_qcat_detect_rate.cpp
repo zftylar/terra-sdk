@@ -182,7 +182,7 @@ class QCATSpectrometerFrameRateTest
     {
         int frames = BUFFER_FRAMES;
         int pixels = pixels_;
-        const terra_status_t status = terra_get_spectra_from_frame_buffer(handle_, buffer_.data(), &frames, &pixels, 1);
+        const terra_status_t status = terra_get_spectra_from_frame_buffer(handle_, buffer_.data(), &frames, &pixels, 1, nullptr);
         if (status != TERRA_OK)
         {
             return status;

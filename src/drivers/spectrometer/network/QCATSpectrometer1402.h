@@ -19,7 +19,7 @@ namespace terra
 {
 namespace driver
 {
-/* 1402探测器的QCAT网口光谱仪独立实现。 */
+/* 1402探测器实现及QCAT系列TCP公共协议；各派生型号共享CCD TEC的18字节请求和16字节回复。 */
 class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperationExecutor
 {
   public:
@@ -43,10 +43,10 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
     {
         return TERRA_DEV_SPECTROMETER_NET;
     }
-    /* 返回1402型号支持的触发和帧缓存能力。 */
+    /* 返回QCAT系列支持的CCD TEC、触发和帧缓存能力。 */
     terra_capability_t capabilities() const override
     {
-        return TERRA_CAP_TRIGGER | TERRA_CAP_FRAME_BUFFER;
+        return TERRA_CAP_CCD_TEC | TERRA_CAP_TRIGGER | TERRA_CAP_FRAME_BUFFER;
     }
     /* 设置并写入设备序列号。 */
     terra_status_t setSerialNumber(const std::string &serialNumber) override;
@@ -116,12 +116,42 @@ class QCATSpectrometer1402 : public IBufferedSpectrometer, public IDeviceOperati
     terra_status_t setLaserPowerCalibrationCoefficient(const std::vector<int> &coeffs) override;
     terra_status_t getYAxisCalibrationCoefficient(std::vector<double> &coeffs) override;
     terra_status_t setYAxisCalibrationCoefficient(const std::vector<double> &coeffs) override;
+    // 读取设备保存的杂散光点位，使用05 31命令。
+    terra_status_t getStrayLightPoints(std::vector<int> &points) override;
+    // 写入最多四个一起始杂散光点位，使用06 31命令。
+    terra_status_t setStrayLightPoints(const std::vector<int> &points) override;
     terra_status_t getBadPixels(std::vector<int> &pixels) override;
     terra_status_t setBadPixels(const std::vector<int> &pixels) override;
-    // QCAT 不支持 CCD TEC，相关接口统一返回不支持。
+    /**
+     * @brief
+     * 通过18字节030061或030060请求开启或关闭CCD制冷。
+     * @param enabled 是否开启制冷。
+     * @return 控制事务状态。
+     */
     terra_status_t setCcdTecEnable(const bool &enabled) override;
+
+    /**
+     * @brief
+     * 通过030062加符号和绝对值设置目标温度，请求补零到18字节。
+     * @param temperature 整数摄氏温度，须满足单字节绝对值及实际探测器工作范围。
+     * @return 控制事务状态，超出编码范围返回参数错误。
+     */
     terra_status_t setCcdTecTemperature(const int &temperature) override;
+
+    /**
+     * @brief
+     * 发送18字节030063请求并返回完整16字节状态，字段位置沿用设备协议。
+     * @param state 原始状态，含温度、PID、电流、到位标志、目标温度和上电状态。
+     * @return 查询事务状态。
+     */
     terra_status_t getCcdTecState(std::vector<uint8_t> &state) override;
+
+    /**
+     * @brief
+     * 从状态前三字节解析CCD当前温度。
+     * @param temperature 当前摄氏温度。
+     * @return 查询或解析状态。
+     */
     terra_status_t getCcdTecTemperature(float &temperature) override;
     terra_status_t universalWrite(const std::vector<uint8_t> &data) override;
     terra_status_t universalRead(std::vector<uint8_t> &data) override;

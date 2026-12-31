@@ -16,9 +16,10 @@ class NetSpectrometerFactory
      * 按本机IP是否为空选择TCP或UDP并创建驱动。
      * @param parameter local_ip为空连接QCAT TCP，否则连接QCAM UDP。
      * @param device 输出设备，失败时清空。
+     * @param factoryMode 工厂模式允许参数未配置设备连接，参数有效时可采集光谱。
      * @return 连接和型号探测状态。
      */
-    static terra_status_t create(const terra_net_param_t &parameter, std::shared_ptr<IDevice> &device);
+    static terra_status_t create(const terra_net_param_t &parameter, std::shared_ptr<IDevice> &device, bool factoryMode = false);
 
     /**
      * 为QCAT具体驱动准备TCP连接和型号配置，不注册设备句柄。
@@ -34,9 +35,10 @@ class NetSpectrometerFactory
      * 建立QCAT TCP连接并创建1402驱动。
      * @param parameter TCP连接参数。
      * @param device 输出设备对象，失败时清空。
+     * @param factoryMode 工厂模式允许参数未配置设备连接，参数有效时可采集光谱。
      * @return 工厂创建状态。
      */
-    static terra_status_t createTcp(const terra_net_param_t &parameter, std::shared_ptr<IDevice> &device);
+    static terra_status_t createTcp(const terra_net_param_t &parameter, std::shared_ptr<IDevice> &device, bool factoryMode = false);
 };
 } // namespace driver
 } // namespace terra

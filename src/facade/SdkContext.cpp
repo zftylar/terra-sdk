@@ -337,7 +337,7 @@ terra_status_t SdkContext::connectNetDevice(const terra_net_param_t *param, terr
         return initStatus;
     }
     std::shared_ptr<driver::IDevice> netDriver;
-    terra_status_t status = driver::NetSpectrometerFactory::create(*param, netDriver);
+    terra_status_t status = driver::NetSpectrometerFactory::create(*param, netDriver, factoryMode_);
     if (status != TERRA_OK)
     {
         return status;
@@ -372,7 +372,7 @@ terra_status_t SdkContext::connectTcpDevice(const terra_net_param_t *param, terr
         return initStatus;
     }
     std::shared_ptr<driver::IDevice> netDriver;
-    terra_status_t status = driver::NetSpectrometerFactory::createTcp(*param, netDriver);
+    terra_status_t status = driver::NetSpectrometerFactory::createTcp(*param, netDriver, factoryMode_);
     if (status != TERRA_OK)
     {
         return status;

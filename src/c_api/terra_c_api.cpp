@@ -681,7 +681,9 @@ extern "C"
         {
             return TERRA_ERR_INVALID_PARAM;
         }
-        return dev->executeOperation([integrationTime](terra::driver::IDevice &device) {
+        // 积分时间设置不改变软件背景及处理开关，继续使用用户之前设置的背景。
+        return dev->executeOperation([integrationTime](terra::driver::IDevice &device)
+        {
             auto *spectrometer = dynamic_cast<terra::driver::ISpectrometer *>(&device);
             return spectrometer ? spectrometer->setIntegrationTime(integrationTime) : TERRA_ERR_INVALID_PARAM;
         });
@@ -1047,6 +1049,67 @@ extern "C"
         for (int index = 0; index < count; ++index)
         {
             coeffs[index] = static_cast<int32_t>(values[static_cast<size_t>(index)]);
+        }
+        *n = count;
+        return TERRA_OK;
+    }
+
+    TERRA_API terra_status_t terra_set_laser_power_calibration_anchors(
+        terra_handle_t handle,
+        const int32_t *anchors,
+        int n)
+    {
+        if (!anchors || n != 4)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+
+        const auto device = terra::facade::HandleRegistry::instance().get(handle);
+        if (!device)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+
+        auto *laser = dynamic_cast<terra::driver::ILaser *>(device->driver());
+        if (!laser)
+        {
+            return TERRA_ERR_NOT_SUPPORTED;
+        }
+
+        const std::vector<int> values(anchors, anchors + n);
+        return executeDeviceOperation(handle, [&]() { return laser->setLaserPowerCalibrationAnchors(values); });
+    }
+
+    TERRA_API terra_status_t terra_get_laser_power_calibration_anchors(terra_handle_t handle, int32_t *anchors, int *n)
+    {
+        if (!anchors || !n || *n <= 0)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+
+        const auto device = terra::facade::HandleRegistry::instance().get(handle);
+        if (!device)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+
+        auto *laser = dynamic_cast<terra::driver::ILaser *>(device->driver());
+        if (!laser)
+        {
+            return TERRA_ERR_NOT_SUPPORTED;
+        }
+
+        std::vector<int> values;
+        const terra_status_t status = executeDeviceOperation(handle, [&]() { return laser->getLaserPowerCalibrationAnchors(values); });
+        if (status != TERRA_OK)
+        {
+            return status;
+        }
+
+        const int count = std::min(*n, static_cast<int>(values.size()));
+        for (int index = 0; index < count; ++index)
+        {
+            anchors[index] = static_cast<int32_t>(values[static_cast<size_t>(index)]);
         }
         *n = count;
         return TERRA_OK;
@@ -1428,8 +1491,151 @@ extern "C"
     //  光谱仪 - 采谱
     // ============================================================
 
-    TERRA_API terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length)
+    TERRA_API terra_status_t terra_spectrum_set_background(terra_handle_t handle, const double *spectrum, int length, int enabled)
     {
+        if (enabled != 0 && enabled != 1)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        auto device = terra::facade::HandleRegistry::instance().get(handle);
+        if (!device)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        return device->executeOperation([&](terra::driver::IDevice &target)
+        {
+            auto *spectrometer = dynamic_cast<terra::driver::ISpectrometer *>(&target);
+            if (!spectrometer)
+            {
+                return TERRA_ERR_NOT_SUPPORTED;
+            }
+            bool inverted = false;
+            int pixels = 0;
+            if (spectrum)
+            {
+                terra_status_t status = spectrometer->getPixelCount(pixels);
+                if (status == TERRA_OK)
+                {
+                    status = spectrometer->getSpectrumInversion(inverted);
+                }
+                if (status != TERRA_OK)
+                {
+                    return status;
+                }
+            }
+            return device->processing.setBackground(spectrum, length, enabled != 0, inverted, pixels);
+        });
+    }
+
+    TERRA_API terra_status_t terra_spectrum_set_nonlinear_enabled(terra_handle_t handle, int enabled)
+    {
+        if (enabled != 0 && enabled != 1)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        auto device = terra::facade::HandleRegistry::instance().get(handle);
+        if (!device)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        if (!dynamic_cast<terra::driver::ISpectrometer *>(device->driver()))
+        {
+            return TERRA_ERR_NOT_SUPPORTED;
+        }
+        device->processing.setEnabled(TERRA_PROCESS_NONLINEAR, enabled != 0);
+        return TERRA_OK;
+    }
+
+    TERRA_API terra_status_t terra_spectrum_set_dark_current_enabled(terra_handle_t handle, int enabled)
+    {
+        if (enabled != 0 && enabled != 1)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        auto device = terra::facade::HandleRegistry::instance().get(handle);
+        if (!device)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        if (!dynamic_cast<terra::driver::ISpectrometer *>(device->driver()))
+        {
+            return TERRA_ERR_NOT_SUPPORTED;
+        }
+        device->processing.setEnabled(TERRA_PROCESS_DARK_CURRENT, enabled != 0);
+        return TERRA_OK;
+    }
+
+    TERRA_API terra_status_t terra_spectrum_set_stray_light_enabled(terra_handle_t handle, int enabled)
+    {
+        if (enabled != 0 && enabled != 1)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        auto device = terra::facade::HandleRegistry::instance().get(handle);
+        if (!device)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        if (!dynamic_cast<terra::driver::ISpectrometer *>(device->driver()))
+        {
+            return TERRA_ERR_NOT_SUPPORTED;
+        }
+        device->processing.setEnabled(TERRA_PROCESS_STRAY_LIGHT, enabled != 0);
+        return TERRA_OK;
+    }
+
+    TERRA_API terra_status_t terra_calib_set_stray_light_points(terra_handle_t handle, const int *points, int count)
+    {
+        if (count < 0 || count > 4 || (count > 0 && !points))
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        auto driver = getSpectrometer(handle);
+        if (!driver)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        std::vector<int> values;
+        if (count)
+        {
+            values.assign(points, points + count);
+        }
+        return executeDeviceOperation(handle, [&]() { return driver->setStrayLightPoints(values); });
+    }
+
+    TERRA_API terra_status_t terra_calib_get_stray_light_points(terra_handle_t handle, int *points, int *count)
+    {
+        if (!count || *count < 0 || (*count > 0 && !points))
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        auto driver = getSpectrometer(handle);
+        if (!driver)
+        {
+            return TERRA_ERR_INVALID_HANDLE;
+        }
+        std::vector<int> values;
+        const terra_status_t status = executeDeviceOperation(handle, [&]() { return driver->getStrayLightPoints(values); });
+        if (status != TERRA_OK)
+        {
+            return status;
+        }
+        const int capacity = *count;
+        *count = static_cast<int>(values.size());
+        if (capacity < *count)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        std::copy(values.begin(), values.end(), points);
+        return TERRA_OK;
+    }
+
+    TERRA_API terra_status_t terra_get_spectrum(terra_handle_t handle, double *buf, int *length, terra_spectrum_processing_info_t *processing_info)
+    {
+        if (processing_info)
+        {
+            *processing_info = {};
+        }
         if (!buf || !length || *length <= 0)
         {
             return TERRA_ERR_INVALID_PARAM;
@@ -1447,6 +1653,17 @@ extern "C"
         }
 
         std::vector<double> spectrum;
+        terra::core::SpectrumProcessor::Snapshot processingSnapshot;
+        terra_spectrum_processing_info_t initialInfo = {};
+        const terra_status_t processingStatus = dev->prepareProcessing(processingSnapshot, initialInfo);
+        if (processing_info)
+        {
+            *processing_info = initialInfo;
+        }
+        if (processingStatus != TERRA_OK)
+        {
+            return processingStatus;
+        }
         dev->prepareBadPixelCorrection();
         auto st = executeDeviceEntry(handle, [&]() { return driver->getSpectrum(spectrum); });
         if (st != TERRA_OK)
@@ -1455,14 +1672,25 @@ extern "C"
         }
 
         dev->correctBadPixels(spectrum);
+        terra_spectrum_processing_info_t info = {};
+        dev->processSpectrum(processingSnapshot, spectrum, info);
+        if (processing_info)
+        {
+            *processing_info = info;
+        }
         int copyLen = std::min(static_cast<int>(spectrum.size()), *length);
         std::memcpy(buf, spectrum.data(), copyLen * sizeof(double));
         *length = copyLen;
         return TERRA_OK;
     }
 
-    TERRA_API terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length)
+    TERRA_API terra_status_t terra_get_fresh_spectrum(terra_handle_t handle, double *buf, int *length,
+                                            terra_spectrum_processing_info_t *processing_info)
     {
+        if (processing_info)
+        {
+            *processing_info = {};
+        }
         if (!buf || !length || *length <= 0)
         {
             return TERRA_ERR_INVALID_PARAM;
@@ -1480,6 +1708,17 @@ extern "C"
         }
 
         std::vector<double> spectrum;
+        terra::core::SpectrumProcessor::Snapshot processingSnapshot;
+        terra_spectrum_processing_info_t initialInfo = {};
+        const terra_status_t processingStatus = dev->prepareProcessing(processingSnapshot, initialInfo);
+        if (processing_info)
+        {
+            *processing_info = initialInfo;
+        }
+        if (processingStatus != TERRA_OK)
+        {
+            return processingStatus;
+        }
         dev->prepareBadPixelCorrection();
         // 在同一个设备事务中检查连续采集状态、清缓存并采谱。
         const terra_status_t st = dev->executeOperation([&](terra::driver::IDevice &device)
@@ -1508,14 +1747,25 @@ extern "C"
         }
 
         dev->correctBadPixels(spectrum);
+        terra_spectrum_processing_info_t info = {};
+        dev->processSpectrum(processingSnapshot, spectrum, info);
+        if (processing_info)
+        {
+            *processing_info = info;
+        }
         int copyLen = std::min(static_cast<int>(spectrum.size()), *length);
         std::memcpy(buf, spectrum.data(), copyLen * sizeof(double));
         *length = copyLen;
         return TERRA_OK;
     }
 
-    TERRA_API terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check)
+    TERRA_API terra_status_t terra_get_spectra_from_frame_buffer(terra_handle_t handle, double *buf, int *frame_count, int *pixels, int auto_check,
+                                            terra_spectrum_processing_info_t *processing_info)
     {
+        if (processing_info)
+        {
+            *processing_info = {};
+        }
         if (!buf || !frame_count || !pixels || *frame_count <= 0)
         {
             return TERRA_ERR_INVALID_PARAM;
@@ -1533,6 +1783,17 @@ extern "C"
         }
 
         std::vector<std::vector<double>> spectra;
+        terra::core::SpectrumProcessor::Snapshot processingSnapshot;
+        terra_spectrum_processing_info_t initialInfo = {};
+        const terra_status_t processingStatus = dev->prepareProcessing(processingSnapshot, initialInfo);
+        if (processing_info)
+        {
+            *processing_info = initialInfo;
+        }
+        if (processingStatus != TERRA_OK)
+        {
+            return processingStatus;
+        }
         dev->prepareBadPixelCorrection();
         auto st = executeDeviceEntry(handle, [&]() { return driver->getSpectraFromFrameBuffer(spectra, auto_check != 0); });
         if (st != TERRA_OK)
@@ -1553,6 +1814,12 @@ extern "C"
         for (int i = 0; i < copyFrames; ++i)
         {
             dev->correctBadPixels(spectra[i]);
+            terra_spectrum_processing_info_t info = {};
+            dev->processSpectrum(processingSnapshot, spectra[i], info);
+            if (processing_info)
+            {
+                processing_info[i] = info;
+            }
             std::memcpy(buf + i * (*pixels), spectra[i].data(), spectra[i].size() * sizeof(double));
         }
         *frame_count = copyFrames;
@@ -1561,8 +1828,12 @@ extern "C"
 
     TERRA_API terra_status_t terra_get_spectra_info_from_frame_buffer(terra_handle_t handle, double *spectra,
                                                                         terra_spectrum_frame_info_t *frameInfos,
-                                                                        int *frameCount, int *pixels, int autoCheck)
+                                                                        int *frameCount, int *pixels, int autoCheck, terra_spectrum_processing_info_t *processing_info)
     {
+        if (processing_info)
+        {
+            *processing_info = {};
+        }
         if (!spectra || !frameInfos || !frameCount || !pixels || *frameCount < 0)
         {
             return TERRA_ERR_INVALID_PARAM;
@@ -1580,6 +1851,17 @@ extern "C"
         }
 
         std::vector<terra::driver::SpectrumFrameInfo> frames;
+        terra::core::SpectrumProcessor::Snapshot processingSnapshot;
+        terra_spectrum_processing_info_t initialInfo = {};
+        const terra_status_t processingStatus = dev->prepareProcessing(processingSnapshot, initialInfo);
+        if (processing_info)
+        {
+            *processing_info = initialInfo;
+        }
+        if (processingStatus != TERRA_OK)
+        {
+            return processingStatus;
+        }
         dev->prepareBadPixelCorrection();
         const terra_status_t status = executeDeviceEntry(handle, [&]() { return driver->getSpectraInfoFromFrameBuffer(frames, autoCheck != 0); });
         if (status != TERRA_OK)
@@ -1603,6 +1885,12 @@ extern "C"
                 return TERRA_ERR_INVALID_RESPONSE;
             }
             dev->correctBadPixels(frame.spectrum);
+            terra_spectrum_processing_info_t info = {};
+            dev->processSpectrum(processingSnapshot, frame.spectrum, info);
+            if (processing_info)
+            {
+                processing_info[index] = info;
+            }
             std::memcpy(spectra + index * (*pixels), frame.spectrum.data(), frame.spectrum.size() * sizeof(double));
             frameInfos[index].integration_time_ms = frame.integrationTimeMs;
             frameInfos[index].frame_index = frame.frameIndex;
@@ -1625,10 +1913,17 @@ extern "C"
             return TERRA_ERR_INVALID_PARAM;
         }
 
+        terra::core::SpectrumProcessor::Snapshot processingSnapshot;
+        terra_spectrum_processing_info_t initialInfo = {};
+        const terra_status_t processingStatus = dev->prepareProcessing(processingSnapshot, initialInfo);
+        if (processingStatus != TERRA_OK)
+        {
+            return processingStatus;
+        }
         dev->prepareBadPixelCorrection();
         const std::weak_ptr<terra::core::LogicalDevice> weakDevice = dev;
         return executeDeviceEntry(handle, [&]() { return driver->startSpectrumStreaming(
-            [handle, cb, user_data, weakDevice](const std::vector<double> &data)
+            [handle, cb, user_data, weakDevice, processingSnapshot](const std::vector<double> &data)
             {
                 if (cb)
                 {
@@ -1636,9 +1931,17 @@ extern "C"
                     if (device)
                     {
                         std::vector<double> scratch;
-                        const auto &output = device->correctedSpectrum(data, scratch);
+                        const auto &corrected = device->correctedSpectrum(data, scratch);
+                        std::vector<double> output = corrected;
+                        terra_spectrum_processing_info_t info = {};
+                        auto currentSnapshot = device->processing.snapshot();
+                        currentSnapshot.nonlinear = processingSnapshot.nonlinear;
+                        currentSnapshot.strayPoints = processingSnapshot.strayPoints;
+                        currentSnapshot.serial = processingSnapshot.serial;
+                        currentSnapshot.inverted = processingSnapshot.inverted;
+                        device->processSpectrum(currentSnapshot, output, info);
                         SpectrumCallbackScope scope;
-                        cb(handle, output.data(), static_cast<int32_t>(output.size()), user_data);
+                        cb(handle, output.data(), static_cast<int32_t>(output.size()), &info, user_data);
                     }
                 }
             }); });
@@ -1770,6 +2073,28 @@ extern "C"
         if (auto raman = getRaman(handle))
         {
             return executeDeviceOperation(handle, [&]() { return raman->stopLaserEmission(); });
+        }
+
+        return TERRA_ERR_INVALID_HANDLE;
+    }
+
+
+    TERRA_API terra_status_t terra_laser_set_shutter_on(terra_handle_t handle)
+    {
+        if (auto driver = getLaser(handle))
+        {
+            return executeDeviceOperation(handle, [&]() { return driver->setLaserShutterOn(); });
+        }
+
+        return TERRA_ERR_INVALID_HANDLE;
+    }
+
+
+    TERRA_API terra_status_t terra_laser_set_shutter_off(terra_handle_t handle)
+    {
+        if (auto driver = getLaser(handle))
+        {
+            return executeDeviceOperation(handle, [&]() { return driver->setLaserShutterOff(); });
         }
 
         return TERRA_ERR_INVALID_HANDLE;
@@ -2243,7 +2568,7 @@ extern "C"
         }
 
         // 简单实现：直接采谱（实际应同时控制激光器）
-        return terra_get_spectrum(spectrometerHandle, buf, length);
+        return terra_get_spectrum(spectrometerHandle, buf, length, nullptr);
     }
 
     TERRA_API terra_status_t terra_raman_start_spectrum_streaming(terra_handle_t raman_handle, terra_spectrum_cb_t cb,

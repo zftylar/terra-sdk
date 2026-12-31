@@ -75,7 +75,7 @@ class SdkContext
     static std::mutex lifecycleMutex_;
     static std::condition_variable lifecycleCondition_;
     static bool shuttingDown_;
-    static bool factoryMode_; // 后续 USB 连接是否允许未配置设备。
+    static bool factoryMode_; // 后续 USB 和网口连接是否允许未配置设备。
     static terra_status_t lastShutdownStatus_; // 最近一次全局退出的结果，供并发等待方读取。
     static int activeConnections_;
     // 连接期间持有的生命周期票据，确保退出等待连接结束。

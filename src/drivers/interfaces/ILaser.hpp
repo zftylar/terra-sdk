@@ -23,6 +23,11 @@ class ILaser : public virtual IDevice
     virtual terra_status_t setLaserEmissionOn() = 0;
     // 停止发射激光，对应cmd_set_laser_off。
     virtual terra_status_t setLaserEmissionOff() = 0;
+
+    // 开启激光快门，对应cmd_set_laser_shutter_on。
+    virtual terra_status_t setLaserShutterOn() = 0;
+    // 关闭激光快门，对应cmd_set_laser_shutter_off。
+    virtual terra_status_t setLaserShutterOff() = 0;
     // 设置激光功率，对应cmd_set_laser_power。
     virtual terra_status_t setLaserPower(int power) = 0;
     // 读取设备可报告的激光功率。
@@ -60,6 +65,27 @@ class ILaser : public virtual IDevice
      * @return TERRA_OK 表示成功。
      */
     virtual terra_status_t setLaserPowerCalibrationCoefficient(const std::vector<int> &coeffs) = 0;
+
+    /**
+     * @brief 读取激光器功率校正的四个定标功率锚点。
+     *
+     * 对应命令 05 30，设备返回 16 字节 ASCII，格式为 WWWWXXXXYYYYZZZZ。
+     *
+     * @param anchorsMw [out] 四个严格递增的定标功率锚点，单位毫瓦。
+     * @return TERRA_OK 表示成功。
+     */
+    virtual terra_status_t getLaserPowerCalibrationAnchors(std::vector<int> &anchorsMw) = 0;
+
+    /**
+     * @brief 写入激光器功率校正的四个定标功率锚点。
+     *
+     * 对应命令 06 30，四个值各格式化为 4 位十进制零填充后按 16 字节下发，设备无返回。
+     *
+     * @param anchorsMw [in] 四个取值 1 至 9999 且严格递增的定标功率锚点，单位毫瓦。
+     * @return TERRA_OK 表示成功。
+     */
+    virtual terra_status_t setLaserPowerCalibrationAnchors(const std::vector<int> &anchorsMw) = 0;
+
     /**
      * @brief 读取激光器状态及其原始响应。
      *

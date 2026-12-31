@@ -442,6 +442,11 @@ template <typename Driver> bool testBufferedExternalTrigger()
     usb->ready_ = true;
     const bool triggered = pending.get() == TERRA_OK;
     driver.setTriggerMode(0);
+    // RAPI 的短积分就绪等待没有总超时；用长积分验证超时分支，避免测试永久等待。
+    if (driver.setIntegrationTime(20) != TERRA_OK)
+    {
+        return false;
+    }
     usb->ready_ = false;
     std::vector<double> spectrum;
     const bool timedOut = driver.getSpectrum(spectrum) == TERRA_ERR_TIMEOUT;

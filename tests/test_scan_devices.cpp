@@ -667,7 +667,7 @@ static void testRapiSpectrometerCommandsViaCapi(terra_handle_t handle)
     EXPECT_EQ(terra_get_device_info(handle, &info), TERRA_OK);
     std::vector<double> spectrum(static_cast<size_t>(info.pixel_count));
     int spectrumLength = static_cast<int>(spectrum.size());
-    EXPECT_EQ(terra_get_spectrum(handle, spectrum.data(), &spectrumLength), TERRA_OK);
+    EXPECT_EQ(terra_get_spectrum(handle, spectrum.data(), &spectrumLength, nullptr), TERRA_OK);
     std::cout << "  spectrum_pixels=" << spectrumLength << "\n";
 
     const double wavelengthCoeffs[]{796.14876870064, -0.0245749195003, 0.00014046377222, -3.728076147E-08};

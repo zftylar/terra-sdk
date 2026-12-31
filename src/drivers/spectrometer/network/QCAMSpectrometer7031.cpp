@@ -1,3 +1,4 @@
+#include "../../../utils/StrayLightPoints.h"
 #include "QCAMSpectrometer7031.h"
 
 #include "../../../utils/AlgorithmHelper.h"
@@ -103,6 +104,10 @@ terra_status_t QCAMSpectrometer7031::open()
 
 terra_status_t QCAMSpectrometer7031::initializeDevice()
 {
+    if (profile_->factoryConnection)
+    {
+        return TERRA_OK;
+    }
     std::string serialNumber;
     const terra_status_t serialStatus = getSerialNumber(serialNumber);
     if (serialStatus != TERRA_OK)
@@ -554,6 +559,7 @@ size_t QCAMSpectrometer7031::frameBytes() const
 terra_status_t QCAMSpectrometer7031::readRawFrames(int, int count, std::vector<uint8_t> &raw)
 {
     const std::vector<uint8_t> command(1, 0x09);
+    logging::spectrumReadDebug("QCAMSpectrometer7031", serialNumber_, 0, count);
     terra_status_t s = transport_->send(command);
     if (s != TERRA_OK)
     {
@@ -619,6 +625,7 @@ terra_status_t QCAMSpectrometer7031::decodeFrame(const uint8_t *r, size_t length
 
 terra_status_t QCAMSpectrometer7031::getSpectraFromFrameBuffer(std::vector<std::vector<double>> &spectra, bool autoCheck)
 {
+
     if (!commandExecutor_.isWorkerThread())
     {
         if (closing_)
@@ -805,6 +812,7 @@ terra_status_t QCAMSpectrometer7031::getSpectraInfoFromFrameBuffer(std::vector<S
 
 terra_status_t QCAMSpectrometer7031::getSpectrum(std::vector<double> &spectrum)
 {
+
     if (!commandExecutor_.isWorkerThread())
     {
         if (closing_)
@@ -844,6 +852,7 @@ terra_status_t QCAMSpectrometer7031::getSpectrum(std::vector<double> &spectrum)
 
 terra_status_t QCAMSpectrometer7031::startSpectrumStreaming(const SpectrumCallback &cb)
 {
+
     QCAM7031_DISPATCH_TO_DEVICE([this, cb]() { return startSpectrumStreaming(cb); });
     if (!opened_)
     {
@@ -1808,12 +1817,9 @@ terra_status_t QCAMSpectrometer7031::getNonlinearCalibrationCoefficient(std::vec
 {
     std::vector<double> values;
     const terra_status_t status = queryDoubleCoefficients(SpectrometerCmd::cmd_get_nonlinear_calibration_coefficient, values);
-    if (status == TERRA_OK)
-    {
-        coeffs = values;
-        nonlinearCalibrationCoefficients_ = values;
-    }
-    return status;
+    applyNonlinearCoefficients("QCAMSpectrometer7031", status, values, coeffs);
+    nonlinearCalibrationCoefficients_ = coeffs;
+    return TERRA_OK;
 }
 
 terra_status_t QCAMSpectrometer7031::setNonlinearCalibrationCoefficient(const std::vector<double> &coeffs)
@@ -1911,6 +1917,25 @@ terra_status_t QCAMSpectrometer7031::getYAxisCalibrationCoefficient(std::vector<
 terra_status_t QCAMSpectrometer7031::setYAxisCalibrationCoefficient(const std::vector<double> &coeffs)
 {
     return sendDoubleCoefficients(SpectrometerCmd::cmd_set_y_axis_calibration_coefficient, coeffs);
+}
+
+
+terra_status_t QCAMSpectrometer7031::getStrayLightPoints(std::vector<int> &points)
+{
+    std::string response;
+    const terra_status_t status = queryAscii(std::vector<uint8_t>{0x05, 0x31}, response);
+    return status == TERRA_OK ? utils::decodeStrayLightPoints(response, points) : status;
+}
+
+terra_status_t QCAMSpectrometer7031::setStrayLightPoints(const std::vector<int> &points)
+{
+    std::string text;
+    const terra_status_t status = utils::encodeStrayLightPoints(points, text);
+    if (status != TERRA_OK)
+    {
+        return status;
+    }
+    return sendAscii(std::vector<uint8_t>{0x06, 0x31}, text);
 }
 
 terra_status_t QCAMSpectrometer7031::getBadPixels(std::vector<int> &pixels)

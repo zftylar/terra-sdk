@@ -2,6 +2,7 @@
 #include "../../include/terra/terra_types.h"
 #include "../drivers/interfaces/IDevice.hpp"
 #include "../drivers/execution/DeviceOperationProxy.h"
+#include "SpectrumProcessor.h"
 #include <memory>
 #include <mutex>
 #include <string>
@@ -33,6 +34,14 @@ class LogicalDevice
     terra_status_t getProductId(uint16_t &productId) const;
 
     std::string getSerialNumber() const;
+
+    // 当前设备句柄独立持有的软件光谱处理器。
+    SpectrumProcessor processing;
+    // 加载算法参数并校验本次请求，返回不可变的处理快照。
+    terra_status_t prepareProcessing(SpectrumProcessor::Snapshot &snapshot, terra_spectrum_processing_info_t &info);
+    // 执行校正并记录失败阶段，保留最后成功处理结果。
+    void processSpectrum(const SpectrumProcessor::Snapshot &snapshot, std::vector<double> &spectrum,
+                         terra_spectrum_processing_info_t &info) const;
 
     /** 首次采集前加载坏点配置。 */
     void prepareBadPixelCorrection();

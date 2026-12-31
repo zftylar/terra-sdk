@@ -19,6 +19,7 @@ enum class TerraDeviceType : uint8_t
 // 设备配置结构体
 struct ModelProfile
 {
+    bool factoryConnection = false; // 工厂连接允许身份参数缺失；采集仍按型号和实际设备配置执行。
     std::string serialNumber;
     std::string modelName;
     std::string manufacturer;

@@ -1,3 +1,4 @@
+#include "../../../utils/StrayLightPoints.h"
 //
 // Created by DELL on 2026/6/1.
 //
@@ -934,6 +935,7 @@ terra_status_t TRESSpectrometer::readSpectrumFrames(int frameCount, std::vector<
 
     const int frameBytes = profile_->pixelCount * 2;
     const int expectedBytes = frameBytes * frameCount;
+    logging::spectrumReadDebug("TRESSpectrometer", profile_->serialNumber, 0, frameCount);
     const auto writeStatus = transport_->write(SpectrometerCmd::cmd_read_spectrum, 0);
     if (writeStatus != TERRA_OK)
     {
@@ -1314,22 +1316,24 @@ terra_status_t TRESSpectrometer::setWavelengthCalicoeffByGroup(int groupId, cons
 
 terra_status_t TRESSpectrometer::getNonlinearCalibrationCoefficient(std::vector<double> &coeffs)
 {
-    if (!opened_)
+    std::vector<double> values;
+    terra_status_t status = opened_ ? TERRA_OK : TERRA_ERR_DEVICE_CLOSED;
+    if (status == TERRA_OK)
     {
-        return TERRA_ERR_DEVICE_CLOSED;
-    }
-    auto reqs = SpectrometerCmd::cmd_get_nonlinear_calibration_coefficient;
-    for (const auto &req : reqs)
-    {
-        std::vector<uint8_t> resp;
-        auto st = transport_->transfer(req, resp, RESP_DATA_LENGTH);
-        if (st != TERRA_OK)
+        const std::vector<std::vector<uint8_t>> &reqs = SpectrometerCmd::cmd_get_nonlinear_calibration_coefficient;
+        for (const auto &req : reqs)
         {
-            return st;
+            std::vector<uint8_t> resp;
+            status = transport_->transfer(req, resp, RESP_DATA_LENGTH);
+            if (status != TERRA_OK)
+            {
+                break;
+            }
+            const std::string text(resp.begin(), resp.end());
+            values.push_back(Terra::stringToDouble(text));
         }
-        std::string coeff = std::string(resp.begin(), resp.end());
-        coeffs.push_back(Terra::stringToDouble(coeff));
     }
+    applyNonlinearCoefficients("TRESSpectrometer", status, values, coeffs);
     return TERRA_OK;
 }
 
@@ -1454,6 +1458,41 @@ terra_status_t TRESSpectrometer::setRamanShiftGap(int gap)
     const std::string value = std::to_string(gap);
     command.insert(command.end(), value.begin(), value.end());
     return transport_->write(SpectrometerCmd::cmd_wrapper(command, 18));
+}
+
+
+terra_status_t TRESSpectrometer::getStrayLightPoints(std::vector<int> &points)
+{
+
+    if (!opened_)
+    {
+        return TERRA_ERR_DEVICE_CLOSED;
+    }
+    std::vector<uint8_t> request(18, 0);
+    request[0] = 0x05;
+    request[1] = 0x31;
+    std::vector<uint8_t> raw;
+    const terra_status_t status = transport_->transfer(request, raw, 16);
+    const std::string response(raw.begin(), raw.end());
+    return status == TERRA_OK ? utils::decodeStrayLightPoints(response, points) : status;
+}
+
+terra_status_t TRESSpectrometer::setStrayLightPoints(const std::vector<int> &points)
+{
+
+    if (!opened_)
+    {
+        return TERRA_ERR_DEVICE_CLOSED;
+    }
+    std::string text;
+    const terra_status_t status = utils::encodeStrayLightPoints(points, text);
+    if (status != TERRA_OK)
+    {
+        return status;
+    }
+    std::vector<uint8_t> request{0x06, 0x31};
+    request.insert(request.end(), text.begin(), text.end());
+    return transport_->write(request);
 }
 
 terra_status_t TRESSpectrometer::getBadPixels(std::vector<int> &pixels)

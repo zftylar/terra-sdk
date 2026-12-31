@@ -1,8 +1,13 @@
 #pragma once
 #include "IDevice.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <functional>
 #include <mutex>
+#include <string>
 #include "WavelengthGroups.hpp"
+#include "../../utils/Logger.h"
 
 namespace terra::driver
 {
@@ -242,6 +247,30 @@ class ISpectrometer : public virtual IDevice
     virtual terra_status_t setSpectrumInversion(bool inverted) = 0;
 
     // 获取坏像素位置。
+    /**
+     * @brief
+     * 读取设备保存的一起始杂散光点位。
+     * @param points 输出点位，最多四个。
+     * @return 协议或设备状态。
+     */
+    virtual terra_status_t getStrayLightPoints(std::vector<int> &points)
+    {
+        points.clear();
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+
+    /**
+     * @brief
+     * 写入一起始杂散光点位。
+     * @param points 输入点位，空列表清除。
+     * @return 协议或设备状态。
+     */
+    virtual terra_status_t setStrayLightPoints(const std::vector<int> &points)
+    {
+        (void)points;
+        return TERRA_ERR_NOT_SUPPORTED;
+    }
+
     virtual terra_status_t getBadPixels(std::vector<int> &pixels) = 0;
     /** 驱动已在自身处理链路校正坏点时返回 true。 */
     virtual bool correctsBadPixelsInternally() const
@@ -269,6 +298,70 @@ class ISpectrometer : public virtual IDevice
     virtual terra_status_t universalRead(std::vector<uint8_t> &buf) = 0;
 
   protected:
+    // 非线性校正系数个数，与 0x05 0x06 至 0x05 0x0D 共 8 条读取命令一一对应。
+    static constexpr std::size_t kNonlinearCoefficientCount = 8;
+
+    /**
+     * @brief
+     * 获取非线性校正系数的默认值，该值表示线性映射，等价于不做非线性校正。
+     *
+     * @return 恒为 [1,0,0,0,0,0,0,0] 的默认系数。
+     */
+    static const std::vector<double> &defaultNonlinearCoefficients()
+    {
+        static const std::vector<double> kDefaultCoeffs{1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        return kDefaultCoeffs;
+    }
+
+    /**
+     * @brief
+     * 判断设备返回的非线性校正系数是否可用于校正计算。
+     *
+     * @param coeffs 设备返回的原始系数。
+     * @return true 表示长度正确、全部为有限值、不是全零系数，也不是设备占位值 [1,1,0,0,0,0,0,0]。
+     */
+    static bool isValidNonlinearCoefficients(const std::vector<double> &coeffs)
+    {
+        if (coeffs.size() != kNonlinearCoefficientCount)
+        {
+            return false;
+        }
+        const bool allFinite = std::all_of(coeffs.begin(), coeffs.end(), [](double value) { return std::isfinite(value); });
+        if (!allFinite)
+        {
+            return false;
+        }
+        const bool allZero = std::all_of(coeffs.begin(), coeffs.end(), [](double value) { return value == 0.0; });
+        if (allZero)
+        {
+            return false;
+        }
+        static const std::vector<double> kPlaceholderCoeffs{1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        return coeffs != kPlaceholderCoeffs;
+    }
+
+    /**
+     * @brief
+     * 按设备读取结果输出非线性校正系数，读取失败或数据无效时回退默认值并记录告警日志。
+     *
+     * @param source 日志中的设备类名，用于区分不同型号。
+     * @param readStatus 本次读取设备的状态码。
+     * @param rawCoeffs 设备返回的原始系数。
+     * @param coeffs 输出系数；读取失败或数据无效时为默认值。
+     */
+    static void applyNonlinearCoefficients(const char *source, terra_status_t readStatus,
+                                           const std::vector<double> &rawCoeffs, std::vector<double> &coeffs)
+    {
+        if (readStatus == TERRA_OK && isValidNonlinearCoefficients(rawCoeffs))
+        {
+            coeffs = rawCoeffs;
+            return;
+        }
+        logging::warn(source,
+                      "nonlinear calibration coefficient invalid, use default; status=" + std::to_string(readStatus));
+        coeffs = defaultNonlinearCoefficients();
+    }
+
     /**
      * 根据 CCD TEC 状态响应的前三字节解析当前温度。
      * 第一个字节为符号位，第二个字节为整数部分，第三个字节为小数部分。

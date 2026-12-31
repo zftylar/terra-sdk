@@ -57,6 +57,10 @@ class TERRA_API SerialLaser final : public ILaser, public IDeviceOperationExecut
     terra_status_t setLaserDrivePowerOff() override;
     terra_status_t setLaserEmissionOn() override;
     terra_status_t setLaserEmissionOff() override;
+    // 开启激光快门，对应 cmd_set_laser_shutter_on。
+    terra_status_t setLaserShutterOn() override;
+    // 关闭激光快门，对应 cmd_set_laser_shutter_off。
+    terra_status_t setLaserShutterOff() override;
     terra_status_t setLaserPower(int power) override;
     terra_status_t getLaserPower(int &power) const override;
     terra_status_t getMaxLaserPower(int &power) const override;
@@ -72,6 +76,10 @@ class TERRA_API SerialLaser final : public ILaser, public IDeviceOperationExecut
     terra_status_t getLaserPowerCalibrationCoefficient(std::vector<int> &coefficients) override;
     // 设置四个激光器功率校正系数。
     terra_status_t setLaserPowerCalibrationCoefficient(const std::vector<int> &coefficients) override;
+    // 读取四个激光器功率标尺锚点，单位毫瓦。
+    terra_status_t getLaserPowerCalibrationAnchors(std::vector<int> &anchorsMw) override;
+    // 设置四个激光器功率标尺锚点，单位毫瓦。
+    terra_status_t setLaserPowerCalibrationAnchors(const std::vector<int> &anchorsMw) override;
     // 获取解析后的激光器状态及 16 字节原始状态数据。
     terra_status_t getLaserStatus(terra_laser_status_t &status, std::vector<uint8_t> &rawStatus) const override;
 
@@ -87,9 +95,27 @@ class TERRA_API SerialLaser final : public ILaser, public IDeviceOperationExecut
     // 发送最多16字节的ASCII参数命令。
     terra_status_t writeAscii(const std::vector<uint8_t> &command, const std::string &payload) const;
     // 在打开设备后读取设备序列号、固件和激发波长缓存。
+    /**
+     * @brief
+     * 读取固件版本，兼容部分设备仅返回15字节的有效版本回复。
+     * @param version 输出版本文本，失败时清空。
+     * @return 查询及版本校验状态。
+     */
+    terra_status_t readFirmwareVersion(std::string &version) const;
+
     terra_status_t readInitialDeviceInfo();
     // 读取并解析设备保存的四个激光功率校正点。
     terra_status_t readLaserPowerCalibration(std::vector<int> &coefficients) const;
+    // 发送锚点查询命令并解析 16 字节 ASCII 回复，不更新缓存。
+    terra_status_t readLaserPowerCalibrationAnchors(std::vector<int> &anchorsMw) const;
+    // 校验四个锚点是否为 1 至 9999 的严格递增序列。
+    static bool isValidAnchors(const std::vector<int> &anchorsMw);
+    // 判断当前固件是否为使用 05 15 / 06 15 锚点命令的 8.1.0 或 8.1.1 版本。
+    bool usesLegacyAnchorCommand() const;
+    // 拆分固件版本文本为 PCB 段（"-" 前）与 USB 段（"-" 后）并各自转换为整数。
+    void updateFirmwareVersions();
+    // 将形如 8.3.0 的版本段转换为整数 830；无数字时返回 0。
+    static int parseVersionSegment(const std::string &text);
     // 序列号改变时更新当前设备的型号配置缓存。
     void updateModelProfile(const std::string &serialNumber);
     // 根据四个校正点拟合三次多项式并计算指定功率对应的驱动等级。
@@ -113,12 +139,19 @@ class TERRA_API SerialLaser final : public ILaser, public IDeviceOperationExecut
     // 最近一次从设备读取的序列号和固件版本。
     std::string serialNumber_;
     std::string firmwareVersion_;
+    // PCB 段固件版本数值，例如 "4.0.0-8.3.0" 中的 400。
+    int pcbVersion_ = 0;
+    // USB（主控）段固件版本数值，例如 "4.0.0-8.3.0" 中的 830。
+    int usbVersion_ = 0;
     // 设备实际读取或写入的激发波长文本；多个波长以英文逗号分隔。
     std::string excitationWavelengths_;
     // 当前设备的型号配置；未匹配到激光器型号时为空。
     std::optional<core::ModelProfile> modelProfile_;
     // 最近一次成功写入的请求功率，仅用于本地状态展示，不表示设备回读值。
     int lastRequestedPowerMw_ = 0;
+    // 设备上报的四个功率标尺锚点，单位毫瓦；为空表示未读取成功，功率计算回退型号硬编码锚点。
+    // 仅在设备命令线程内读写，无需额外加锁。
+    std::vector<int> deviceAnchorsMw_;
 };
 
 } // namespace terra::driver

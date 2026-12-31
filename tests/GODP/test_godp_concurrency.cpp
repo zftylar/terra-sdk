@@ -32,7 +32,7 @@ void record(const char *operation, int iteration, terra_status_t status)
 }
 
 // 接收光谱回调，仅统计次数。
-void onSpectrum(terra_handle_t, const double *, int32_t length, void *context)
+void onSpectrum(terra_handle_t, const double *, int32_t length, const terra_spectrum_processing_info_t *, void *context)
 {
     if (length > 0)
     {
@@ -135,7 +135,7 @@ int main()
                 std::vector<double> pixels(static_cast<size_t>(info.pixel_count) * 4);
                 int frameCount = 4;
                 int pixelCount = info.pixel_count;
-                terra_status_t result = terra_get_spectra_from_frame_buffer(handle, pixels.data(), &frameCount, &pixelCount, 1);
+                terra_status_t result = terra_get_spectra_from_frame_buffer(handle, pixels.data(), &frameCount, &pixelCount, 1, nullptr);
                 if (result == TERRA_OK && (pixelCount != info.pixel_count || frameCount != 4))
                 {
                     result = TERRA_ERR_INVALID_RESPONSE;
@@ -150,7 +150,7 @@ int main()
                 std::vector<double> pixels(static_cast<size_t>(info.pixel_count) * 4);
                 int frameCount = 4;
                 int pixelCount = info.pixel_count;
-                terra_status_t result = terra_get_spectra_from_frame_buffer(handle, pixels.data(), &frameCount, &pixelCount, 1);
+                terra_status_t result = terra_get_spectra_from_frame_buffer(handle, pixels.data(), &frameCount, &pixelCount, 1, nullptr);
                 if (result == TERRA_OK && (pixelCount != info.pixel_count || frameCount != 4))
                 {
                     result = TERRA_ERR_INVALID_RESPONSE;
@@ -197,10 +197,10 @@ int main()
             record("接收连续采集回调", 1, callbacks > 0 ? TERRA_OK : TERRA_ERR_TIMEOUT);
             std::vector<double> pixels(static_cast<size_t>(info.pixel_count));
             int length = info.pixel_count;
-            const terra_status_t conflict = terra_get_spectrum(handle, pixels.data(), &length);
+            const terra_status_t conflict = terra_get_spectrum(handle, pixels.data(), &length, nullptr);
             record("连续采集期间拒绝单次采谱", 1, conflict == TERRA_ERR_STREAM_ACTIVE ? TERRA_OK : TERRA_ERR_INVALID_RESPONSE);
             length = info.pixel_count;
-            const terra_status_t freshConflict = terra_get_fresh_spectrum(handle, pixels.data(), &length);
+            const terra_status_t freshConflict = terra_get_fresh_spectrum(handle, pixels.data(), &length, nullptr);
             record("连续采集期间拒绝清缓存采谱", 1,
                    freshConflict == TERRA_ERR_STREAM_ACTIVE ? TERRA_OK : TERRA_ERR_INVALID_RESPONSE);
             terra_spectrum_stream_status_t stream{};
@@ -211,7 +211,7 @@ int main()
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             record("停止后无回调", 1, callbacks == stoppedCount ? TERRA_OK : TERRA_ERR_INVALID_RESPONSE);
             length = info.pixel_count;
-            const terra_status_t freshStatus = terra_get_fresh_spectrum(handle, pixels.data(), &length);
+            const terra_status_t freshStatus = terra_get_fresh_spectrum(handle, pixels.data(), &length, nullptr);
             record("停止后清缓存采谱", 1,
                    freshStatus == TERRA_OK && length == info.pixel_count ? TERRA_OK : TERRA_ERR_INVALID_RESPONSE);
         }

@@ -59,7 +59,7 @@ struct QcamCcdConfig
 };
 
 // 激光器列表 [型号代号，激发波数, 最大激光功率]
-static constexpr std::array<LaserModelConfig, 9> LASER_MODEL_CONFIGS = {{
+static constexpr std::array<LaserModelConfig, 12> LASER_MODEL_CONFIGS = {{
     {"TB40", 405, 100},
     {"TB48", 488, 100},
     {"TB53", 532, 100},
@@ -69,6 +69,9 @@ static constexpr std::array<LaserModelConfig, 9> LASER_MODEL_CONFIGS = {{
     {"TB10", 1064, 500},
     {"TBA6", 1064, 500},
     {"TB15", 1542, 100},
+    {"TB12", 1290, 100}, //激发波长：1270， 1290
+    {"TB13", 1310, 100},  // 激发波长：1330， 1310
+    {"TB65", 650, 20}, //激光功率校正系数的锚点：2， 7， 15， 20
 }};
 
 // 光谱仪列表 [型号代号，像素个数, 每毫秒时钟数，最小积分时间，最大积分时间，最小读出时间（一次完整光谱时间），最大counts]

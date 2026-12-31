@@ -110,7 +110,7 @@ bool checkStatus(const char *operation, terra_status_t status)
 }
 
 // 统计连续采集回调，不在设备回调线程中打印或执行耗时操作。
-void onSpectrum(terra_handle_t handle, const double *data, int32_t length, void *userData)
+void onSpectrum(terra_handle_t handle, const double *data, int32_t length, const terra_spectrum_processing_info_t *, void *userData)
 {
     (void)handle;
     StreamStats *stats = static_cast<StreamStats *>(userData);
@@ -211,7 +211,7 @@ bool acquireOneBatch(terra_handle_t handle, int pixelCapacity)
     int frameCount = frameCapacity;
     int pixels = 0;
     const terra_status_t status = terra_get_spectra_from_frame_buffer(
-        handle, spectra.data(), &frameCount, &pixels, 1);
+        handle, spectra.data(), &frameCount, &pixels, 1, nullptr);
     if (!checkStatus("terra_get_spectra_from_frame_buffer()", status))
     {
         return false;

@@ -1,3 +1,4 @@
+#include "../../../utils/StrayLightPoints.h"
 #include "QCATSpectrometer1402.h"
 
 #include "../../../utils/AlgorithmHelper.h"
@@ -105,7 +106,7 @@ terra_status_t QCATSpectrometer1402::open()
     heartbeatFailed_ = false;
     integrationTimeMs_ = profile_->minIntegrationTimeMs;
     status = initializeDevice();
-    if (status == TERRA_OK)
+    if (status == TERRA_OK && !profile_->factoryConnection)
     {
         status = configureHeartbeat();
         heartbeatConfigured_ = status == TERRA_OK;
@@ -121,6 +122,10 @@ terra_status_t QCATSpectrometer1402::open()
 
 terra_status_t QCATSpectrometer1402::initializeDevice()
 {
+    if (profile_->factoryConnection)
+    {
+        return TERRA_OK;
+    }
     acquisitionConfigurationReady_ = false;
     std::string serial;
     const terra_status_t status = getSerialNumber(serial);
@@ -145,6 +150,20 @@ terra_status_t QCATSpectrometer1402::initializeDevice()
 
 terra_status_t QCATSpectrometer1402::prepareAcquisitionConfiguration()
 {
+    if (profile_->factoryConnection && !acquisitionConfigurationReady_)
+    {
+        // 工厂模式不以参数完整性阻止采集，读取成功的运行参数仍用于实际帧解析。
+        int bits = 0;
+        if (getCCDAdcBits(bits) != TERRA_OK)
+        {
+            ccdAdcBits_ = defaultAdcBits();
+        }
+        getSpectrumInversion(inverted_);
+        double ms = integrationTimeMs_;
+        getIntegrationTime(ms);
+        acquisitionConfigurationReady_ = true;
+        return TERRA_OK;
+    }
     if (acquisitionConfigurationReady_)
     {
         return TERRA_OK;
@@ -156,7 +175,7 @@ terra_status_t QCATSpectrometer1402::prepareAcquisitionConfiguration()
         return status;
     }
     core::ModelProfile configured;
-    if (!core::getQcatModelProfile(serialNumber_, model, configured) || configured.modelName != profile_->modelName)
+    if (!core::getQcatModelProfile(profile_->factoryConnection ? "QCAT" : serialNumber_, model, configured) || configured.modelName != profile_->modelName)
     {
         return TERRA_ERR_NOT_SUPPORTED;
     }
@@ -285,7 +304,20 @@ terra_status_t QCATSpectrometer1402::sendRawCommand(const std::vector<uint8_t> &
     {
         return TERRA_ERR_INVALID_PARAM;
     }
-    const bool parameter = sub <= 0x0E || (sub >= 0x10 && sub <= 0x12) || (sub >= 0x22 && sub <= 0x27);
+    // QCAT的四条CCD TEC指令统一补零到18字节发送，响应仍为16字节，不影响QCAM。
+    const bool ccdTec = main == 0x03 && sub == 0x00 && command.size() >= 3 && command[2] >= 0x60 && command[2] <= 0x63;
+    if (ccdTec)
+    {
+        const size_t payloadBytes = command[2] == 0x62 ? 5 : 3;
+        if (command.size() != payloadBytes)
+        {
+            return TERRA_ERR_INVALID_PARAM;
+        }
+        std::vector<uint8_t> packet(COMMAND_BYTES, 0);
+        std::copy(command.begin(), command.end(), packet.begin());
+        return transport_->send(packet);
+    }
+    const bool parameter = sub == 0x31 || sub <= 0x0E || (sub >= 0x10 && sub <= 0x12) || (sub >= 0x22 && sub <= 0x27);
     // 普通 Flash 写入的子命令由设备处理，SDK 不逐项限制。
     const bool supported = main == 2 || main == 0x06 || main == 9 || main == 0x0A
         || (main == 5 && parameter) || command == SpectrometerCmd::cmd_universal_read
@@ -791,6 +823,7 @@ terra_status_t QCATSpectrometer1402::readRawFrames(int, int count, std::vector<u
         return TERRA_ERR_DEVICE_CLOSED;
     }
     std::vector<uint8_t> command(1, 0x09);
+    logging::spectrumReadDebug("QCATSpectrometer1402", serialNumber_, 0, count);
     terra_status_t status = sendRawCommand(command);
     if (status != TERRA_OK)
     {
@@ -877,6 +910,7 @@ terra_status_t QCATSpectrometer1402::decodeFrame(const uint8_t *r, size_t length
 
 terra_status_t QCATSpectrometer1402::getSpectraFromFrameBuffer(std::vector<std::vector<double>> &spectra, bool autoCheck)
 {
+
     if (!commandExecutor_.isWorkerThread())
     {
         if (closing_)
@@ -1113,6 +1147,7 @@ terra_status_t QCATSpectrometer1402::getSpectraInfoFromFrameBuffer(std::vector<S
 
 terra_status_t QCATSpectrometer1402::getSpectrum(std::vector<double> &spectrum)
 {
+
     if (!commandExecutor_.isWorkerThread())
     {
         if (closing_)
@@ -1402,6 +1437,7 @@ terra_status_t QCATSpectrometer1402::restoreControlConnection(bool manual)
 
 terra_status_t QCATSpectrometer1402::startSpectrumStreaming(const SpectrumCallback &cb)
 {
+
     QCAT1402_DISPATCH_TO_DEVICE([this, cb]() { return startSpectrumStreaming(cb); });
     if (!opened_)
     {
@@ -1820,24 +1856,42 @@ terra_status_t QCATSpectrometer1402::setCCDAdcBits(const int &adcBits) const
 
 
 
-terra_status_t QCATSpectrometer1402::setCcdTecEnable(const bool &)
+terra_status_t QCATSpectrometer1402::setCcdTecEnable(const bool &enabled)
 {
-    return TERRA_ERR_NOT_SUPPORTED;
+    QCAT1402_DISPATCH_TO_DEVICE([this, enabled]() { return setCcdTecEnable(enabled); });
+    return sendCommand(enabled ? SpectrometerCmd::cmd_set_spectrometer_ccd_tec_on : SpectrometerCmd::cmd_set_spectrometer_ccd_tec_off);
 }
 
-terra_status_t QCATSpectrometer1402::setCcdTecTemperature(const int &)
+terra_status_t QCATSpectrometer1402::setCcdTecTemperature(const int &temperature)
 {
-    return TERRA_ERR_NOT_SUPPORTED;
+    QCAT1402_DISPATCH_TO_DEVICE([this, temperature]() { return setCcdTecTemperature(temperature); });
+    // 协议绝对值字段为单字节，仅检查可编码范围；实际可达温度由探测器规格决定。
+    if (temperature < -255 || temperature > 255)
+    {
+        return TERRA_ERR_INVALID_PARAM;
+    }
+    std::vector<uint8_t> command = SpectrometerCmd::cmd_set_spectrometer_ccd_tec_temperature;
+    command.push_back(temperature < 0 ? 1 : 0);
+    command.push_back(static_cast<uint8_t>(std::abs(temperature)));
+    return sendCommand(command);
 }
 
-terra_status_t QCATSpectrometer1402::getCcdTecState(std::vector<uint8_t> &)
+terra_status_t QCATSpectrometer1402::getCcdTecState(std::vector<uint8_t> &state)
 {
-    return TERRA_ERR_NOT_SUPPORTED;
+    QCAT1402_DISPATCH_TO_DEVICE([this, &state]() { return getCcdTecState(state); });
+    // 收满16字节，保留所有原始字段及预留字节，避免TCP中残留响应影响下一条指令。
+    return queryRawResponse(SpectrometerCmd::cmd_get_ccd_tec_status, &state);
 }
 
-terra_status_t QCATSpectrometer1402::getCcdTecTemperature(float &)
+terra_status_t QCATSpectrometer1402::getCcdTecTemperature(float &temperature)
 {
-    return TERRA_ERR_NOT_SUPPORTED;
+    std::vector<uint8_t> state;
+    const terra_status_t status = getCcdTecState(state);
+    if (status != TERRA_OK)
+    {
+        return status;
+    }
+    return decodeCcdTecTemperature(state, temperature);
 }
 
 } // namespace driver
@@ -2389,12 +2443,9 @@ terra_status_t QCATSpectrometer1402::getNonlinearCalibrationCoefficient(std::vec
 {
     std::vector<double> values;
     const terra_status_t status = queryDoubleCoefficients(SpectrometerCmd::cmd_get_nonlinear_calibration_coefficient, values);
-    if (status == TERRA_OK)
-    {
-        coeffs = values;
-        nonlinearCalibrationCoefficients_ = values;
-    }
-    return status;
+    applyNonlinearCoefficients("QCATSpectrometer1402", status, values, coeffs);
+    nonlinearCalibrationCoefficients_ = coeffs;
+    return TERRA_OK;
 }
 
 terra_status_t QCATSpectrometer1402::setNonlinearCalibrationCoefficient(const std::vector<double> &coeffs)
@@ -2502,6 +2553,25 @@ terra_status_t QCATSpectrometer1402::getYAxisCalibrationCoefficient(std::vector<
 terra_status_t QCATSpectrometer1402::setYAxisCalibrationCoefficient(const std::vector<double> &coeffs)
 {
     return sendDoubleCoefficients(SpectrometerCmd::cmd_set_y_axis_calibration_coefficient, coeffs);
+}
+
+
+terra_status_t QCATSpectrometer1402::getStrayLightPoints(std::vector<int> &points)
+{
+    std::string response;
+    const terra_status_t status = queryAscii(std::vector<uint8_t>{0x05, 0x31}, response);
+    return status == TERRA_OK ? utils::decodeStrayLightPoints(response, points) : status;
+}
+
+terra_status_t QCATSpectrometer1402::setStrayLightPoints(const std::vector<int> &points)
+{
+    std::string text;
+    const terra_status_t status = utils::encodeStrayLightPoints(points, text);
+    if (status != TERRA_OK)
+    {
+        return status;
+    }
+    return sendAscii(std::vector<uint8_t>{0x06, 0x31}, text);
 }
 
 terra_status_t QCATSpectrometer1402::getBadPixels(std::vector<int> &pixels)

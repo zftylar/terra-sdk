@@ -1,3 +1,4 @@
+#include "../../../utils/StrayLightPoints.h"
 //
 // Created by DELL on 2026/6/1.
 //
@@ -1014,6 +1015,7 @@ terra_status_t GODPSpectrometer::readSpectrumFrames(int frameCount, std::vector<
         const std::vector<uint8_t> readCommand = {0x09, static_cast<uint8_t>((firstFrame >> 8) & 0xFF), static_cast<uint8_t>(firstFrame & 0xFF),
                                                   static_cast<uint8_t>((chunkFrames >> 8) & 0xFF), static_cast<uint8_t>(chunkFrames & 0xFF)};
         // 每块读谱命令仅发送一次，保留起始帧和帧数；不在长积分期间执行 E0 确认或自动重发。
+        logging::spectrumReadDebug("GODPSpectrometer", profile_->serialNumber, firstFrame, chunkFrames);
         const auto writeStatus = transport_->writeNoVerify(readCommand, 0);
         if (writeStatus != TERRA_OK)
         {
@@ -1713,22 +1715,24 @@ terra_status_t GODPSpectrometer::getNonlinearCalibrationCoefficient(std::vector<
 {
     GODP_DISPATCH_TO_DEVICE([this, &coeffs]() { return getNonlinearCalibrationCoefficient(coeffs); });
     std::lock_guard<std::recursive_mutex> lock(deviceMutex_);
-    if (!opened_)
+    std::vector<double> values;
+    terra_status_t status = opened_ ? TERRA_OK : TERRA_ERR_DEVICE_CLOSED;
+    if (status == TERRA_OK)
     {
-        return TERRA_ERR_DEVICE_CLOSED;
-    }
-    auto reqs = SpectrometerCmd::cmd_get_nonlinear_calibration_coefficient;
-    for (const auto &req : reqs)
-    {
-        std::vector<uint8_t> resp;
-        auto st = transport_->transfer(req, resp, RESP_DATA_LENGTH);
-        if (st != TERRA_OK)
+        const std::vector<std::vector<uint8_t>> &reqs = SpectrometerCmd::cmd_get_nonlinear_calibration_coefficient;
+        for (const auto &req : reqs)
         {
-            return st;
+            std::vector<uint8_t> resp;
+            status = transport_->transfer(req, resp, RESP_DATA_LENGTH);
+            if (status != TERRA_OK)
+            {
+                break;
+            }
+            const std::string text(resp.begin(), resp.end());
+            values.push_back(Terra::stringToDouble(text));
         }
-        std::string coeff = std::string(resp.begin(), resp.end());
-        coeffs.push_back(Terra::stringToDouble(coeff));
     }
+    applyNonlinearCoefficients("GODPSpectrometer", status, values, coeffs);
     return TERRA_OK;
 }
 
@@ -1823,6 +1827,43 @@ terra_status_t GODPSpectrometer::setRamanShiftCalibrationCoefficient(const std::
     ramanShiftCoefficients_ = coeffs;
     wavenumbers_.clear();
     return TERRA_OK;
+}
+
+
+terra_status_t GODPSpectrometer::getStrayLightPoints(std::vector<int> &points)
+{
+    GODP_DISPATCH_TO_DEVICE([this, &points]() { return getStrayLightPoints(points); });
+
+    if (!opened_)
+    {
+        return TERRA_ERR_DEVICE_CLOSED;
+    }
+    std::vector<uint8_t> request(18, 0);
+    request[0] = 0x05;
+    request[1] = 0x31;
+    std::vector<uint8_t> raw;
+    const terra_status_t status = transport_->transfer(request, raw, 16);
+    const std::string response(raw.begin(), raw.end());
+    return status == TERRA_OK ? utils::decodeStrayLightPoints(response, points) : status;
+}
+
+terra_status_t GODPSpectrometer::setStrayLightPoints(const std::vector<int> &points)
+{
+    GODP_DISPATCH_TO_DEVICE([this, &points]() { return setStrayLightPoints(points); });
+
+    if (!opened_)
+    {
+        return TERRA_ERR_DEVICE_CLOSED;
+    }
+    std::string text;
+    const terra_status_t status = utils::encodeStrayLightPoints(points, text);
+    if (status != TERRA_OK)
+    {
+        return status;
+    }
+    std::vector<uint8_t> request{0x06, 0x31};
+    request.insert(request.end(), text.begin(), text.end());
+    return transport_->write(request);
 }
 
 terra_status_t GODPSpectrometer::getBadPixels(std::vector<int> &pixels)

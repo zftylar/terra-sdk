@@ -184,6 +184,9 @@ static std::vector<uint8_t> cmd_get_ccd_adc_bits = {0x05, 0x26};
 //获取光谱反转状态(数据：0xA011表示反转，0xA000表示不反转)
 static std::vector<uint8_t> cmd_get_spectrum_inversion_status = {0x05, 0x27};
 
+ //获取杂散光点
+ static std::vector<uint8_t> cmd_get_spectrum_stray_light_points = {0x05, 0x31};
+
 /**------------------写入系数-------------------**/
 //设置序列号
 static std::vector<uint8_t> cmd_set_serial_number = {0x06, 0x00};
@@ -247,6 +250,9 @@ static std::vector<uint8_t> cmd_set_ccd_adc_bits = {0x06, 0x26};
 
 //设置光谱反转状态(数据：0xA011表示反转，0xA000表示不反转)
 static std::vector<uint8_t> cmd_set_spectrum_inversion_status = {0x06, 0x27};
+
+ //设置杂散光点
+ static std::vector<uint8_t> cmd_set_spectrum_stray_light_points = {0x06, 0x31};
 
 //写自定义数据，512个byte（光谱仪）
 static std::vector<uint8_t> cmd_universal_write = {0x06, 0xE0};

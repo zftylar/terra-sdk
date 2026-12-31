@@ -94,7 +94,7 @@ int main(int argc, char **argv)
         }
         std::vector<double> pixels(static_cast<size_t>(info.pixel_count));
         int length = info.pixel_count;
-        status = terra_get_spectrum(handle, pixels.data(), &length);
+        status = terra_get_spectrum(handle, pixels.data(), &length, nullptr);
         if (status == TERRA_OK && (length != info.pixel_count || pixels.size() <= observedIndex))
         {
             status = TERRA_ERR_INVALID_RESPONSE;

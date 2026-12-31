@@ -54,6 +54,16 @@ void warn(const std::string &source, const std::string &message);
 void error(const std::string &source, const std::string &message);
 
 /**
+ * @brief
+ * 在发送09读谱命令前记录DEBUG事件，日志包含当前时间戳；低于DEBUG时不生成日志内容。
+ * @param source 驱动模块名称。
+ * @param serialNumber 当前设备序列号，不触发额外设备读取。
+ * @param firstFrame 本次读取的设备缓存起始帧。
+ * @param frameCount 本条09命令请求读取的帧数。
+ */
+void spectrumReadDebug(const std::string &source, const std::string &serialNumber, int firstFrame, int frameCount);
+
+/**
  * 写入十六进制 DEBUG 日志。
  *
  * @param title 日志标题。
